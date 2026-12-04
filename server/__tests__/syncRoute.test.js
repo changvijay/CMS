@@ -5,7 +5,8 @@ import { isAuthError } from '../utils/authErrors.js';
 
 const started = [];
 vi.mock('../db.js', () => ({
-  pool: { query: vi.fn() },
+  // The once-an-hour claim succeeds unless a test says otherwise.
+  pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) },
   isDbReady: () => true,
   getInstagramAccountsByUserId: async () => [{ id: 1, page_name: 'IG One' }, { id: 2, page_name: 'IG Two' }],
   getYoutubeAccountsByUserId: async () => { throw new Error('db hiccup'); },
@@ -26,6 +27,7 @@ vi.mock('../services/syncService.js', () => ({
 }));
 vi.mock('../services/dailyInsights.js', () => ({ invalidateLiveInsights: () => {}, loadDaily: async () => ({ rows: [], errors: [] }) }));
 
+const { pool } = await import('../db.js');
 const { createHistoryRouter } = await import('../routes/history.js');
 const app = express();
 app.use(express.json());
@@ -58,5 +60,14 @@ describe('isAuthError', () => {
     expect(isAuthError({ status: 400, message: 'The provided authorization grant or refresh token is invalid, expired or revoked' })).toBe(true);
     expect(isAuthError({ status: 500, message: 'Internal error' })).toBe(false);
     expect(isAuthError({ status: 504, message: 'linkedin took too long to answer' })).toBe(false);
+  });
+
+  it('refuses a second update within the hour and says when the next one is allowed', async () => {
+    const next = '2026-12-05T10:00:00.000Z';
+    pool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rowCount: 1, rows: [{ next_at: next }] });
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/sync`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBeTruthy();
+    expect(await res.json()).toMatchObject({ next_allowed_at: next });
   });
 });

@@ -99,7 +99,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, onLogout }) => {
   return (
     <header className="navbar">
       <Link to="/overview" className="nav-brand" aria-label="CMS Analytics Studio, home">
-        <img className="brand-logo" src="/brand/logo-mark.png" alt="" width="83" height="32" />
+        <img className="brand-logo" src="/brand/logo-mark.webp" alt="" width="83" height="32" />
         <span className="brand-title">Analytics Studio</span>
       </Link>
 

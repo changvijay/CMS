@@ -6,7 +6,7 @@
 // On touch screens Pixel zigzags across the screen while you scroll, then drops down and hides
 // behind the bottom edge of the screen with just its eyes peeking out, so it never covers the text. Tap it to pop up.
 // With reduced motion it sits in the corner. Faces and colours live in the CSS (data-mood).
-import { CLICK_MS, SLEEP_MS, isShake, lineFor, pickMood, type Mood, type Section } from "./mascotMood";
+import { CLICK_MS, SLEEP_MS, isShake, lineFor, pickMood, type Mood, type SectionLines } from "./mascotMood";
 
 const GAP = 10; // px between the cursor and Pixel's edge
 const SPRING = 0.09; // pull toward the target each frame
@@ -31,12 +31,19 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export type MascotCta = { href: string; label: string };
 
 export type MascotHandle = {
-  setSection: (s: Section) => void;
+  setSection: (s: string) => void;
   closeBubble: () => void;
   destroy: () => void;
 };
 
-export function startMascot(root: HTMLElement, opts: { reduce: boolean; cta: () => MascotCta | null }): MascotHandle | null {
+export type MascotOptions = {
+  reduce: boolean;
+  cta: () => MascotCta | null;
+  lines?: SectionLines; // what Pixel says in each section (defaults to the privacy page's)
+  sectionMoods?: Partial<Record<string, Mood>>; // the face it makes in each section
+};
+
+export function startMascot(root: HTMLElement, opts: MascotOptions): MascotHandle | null {
   const fig = root.querySelector<HTMLElement>(".mascot-fig");
   const btn = root.querySelector<HTMLButtonElement>(".mascot-btn");
   const bubbleText = root.querySelector<HTMLElement>(".mascot-bubble p");
@@ -77,10 +84,10 @@ export function startMascot(root: HTMLElement, opts: { reduce: boolean; cta: () 
   const now = () => performance.now();
   const s = {
     clickedAt: -Infinity, lastActivity: now(), wokeAt: -Infinity, dizzyUntil: 0,
-    overMascot: false, overCta: false, fastUntil: 0, section: "other" as Section,
+    overMascot: false, overCta: false, fastUntil: 0, section: "other" as string,
   };
   let mood: Mood = "happy";
-  const clicks: Partial<Record<Section, number>> = {};
+  const clicks: Partial<Record<string, number>> = {};
   const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, inside: false, speed: 0 };
   const cur = { ex: 0, ey: 0, hx: 0, hy: 0, rot: 0 };
   const ears = { l: 0, lv: 0, r: 0, rv: 0 };
@@ -120,7 +127,7 @@ export function startMascot(root: HTMLElement, opts: { reduce: boolean; cta: () 
 
   const setMood = () => {
     const t = now();
-    const next = pickMood({ now: t, ...s, fastPointer: t < s.fastUntil, dizzy: t < s.dizzyUntil });
+    const next = pickMood({ now: t, ...s, sectionMoods: opts.sectionMoods, fastPointer: t < s.fastUntil, dizzy: t < s.dizzyUntil });
     if (next !== mood) {
       mood = next;
       root.dataset.mood = next;
@@ -434,7 +441,7 @@ export function startMascot(root: HTMLElement, opts: { reduce: boolean; cta: () 
   btn.addEventListener("click", () => {
     const n = clicks[s.section] ?? 0;
     clicks[s.section] = n + 1;
-    const { text, showCta } = lineFor(s.section, n);
+    const { text, showCta } = lineFor(s.section, n, opts.lines);
     const cta = showCta ? opts.cta() : null;
     bubbleText.textContent = text;
     bubbleCta.hidden = !cta;

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchOverview, syncNow, type SyncResult } from '../services/api';
-import { STORED_MAX_AGE, invalidateLiveCache, storedDataKeys, useLive } from './workspace/useLive';
+import { STORED_MAX_AGE, invalidateAfterSync, useLive } from './workspace/useLive';
 import { KpiCard } from './charts/KpiCard';
 import { AccountCards } from './workspace/AccountCards';
 import { formatCompact, formatShortDate } from './charts/viz';
@@ -11,6 +11,7 @@ import { downloadCsv, toCsv } from '../utils/csv';
 import '../assets/css/workspace.css';
 import { DashboardSkeleton } from './Skeleton';
 import { SyncReport } from './workspace/SyncReport';
+import { useSyncLimit } from './workspace/useSyncLimit';
 import { ScriptsInsights } from './ScriptsInsights';
 
 const RANGES = [7, 14, 30];
@@ -29,6 +30,7 @@ export default function Overview({ token }: { token: string }) {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const limit = useSyncLimit(token);
 
   const { since, until } = lastDaysRange(days);
   const state = useLive(() => fetchOverview(token, since, until), `overview:${since}:${until}`, true, { maxAge: STORED_MAX_AGE });
@@ -44,13 +46,17 @@ export default function Overview({ token }: { token: string }) {
     try {
       const result = await syncNow(token);
       setSyncResult(result);
-      if (result.results.length) invalidateLiveCache(...storedDataKeys());
+      limit.track(result);
+      invalidateAfterSync(result);
     } catch (err) {
+      limit.track(err);
+      // The request may have failed after the server saved some accounts: reload anyway.
+      invalidateAfterSync(null);
       setSyncError(err instanceof Error ? err.message : 'Sync failed');
     } finally {
       setSyncing(false);
     }
-  }, [token]);
+  }, [token, limit]);
 
   const hasData = !!data && ALL_PLATFORMS.some((p) => data.coverage[`${p}_days`] > 0);
   // Only platforms with a connected account get a line, a slice and a column.
@@ -94,7 +100,7 @@ export default function Overview({ token }: { token: string }) {
           )}
           {hasData && <button className="btn btn-secondary" onClick={() => window.print()}>Print / PDF</button>}
           <div className="ws-toolbar-right">
-            <button className="btn btn-primary" onClick={handleSync} disabled={syncing}>{syncing ? 'Updating…' : 'Update all data'}</button>
+            <button className="btn btn-primary" onClick={handleSync} disabled={syncing || limit.locked} title={limit.title}>{syncing ? 'Updating…' : limit.label ?? 'Update all data'}</button>
           </div>
         </section>
 
@@ -105,7 +111,7 @@ export default function Overview({ token }: { token: string }) {
           </div>
         ))}
         {syncing && <div className="ws-notice sync-running" role="status">Updating Instagram, YouTube, LinkedIn and Facebook at the same time…</div>}
-        {syncResult && !syncing && <SyncReport result={syncResult} />}
+        {syncResult && !syncing && <SyncReport result={syncResult} onClose={() => setSyncResult(null)} />}
         {loading && <DashboardSkeleton kpis={3} label="Loading overview…" />}
 
         {!loading && data && !hasData && (

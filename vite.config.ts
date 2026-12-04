@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     react(),
-    // Dev only: serve the landing page at /, the manual at /manual/ and the privacy policy at /privacy/, as Express does in production.
+    // Dev only: serve the landing page at /, the manual at /manual/, the privacy policy at /privacy/ and support at /support/, as Express does in production.
     {
       name: 'static-page-folders',
       configureServer(server) {
@@ -28,19 +28,22 @@ export default defineConfig(({ mode }) => {
           if (m) req.url = `/manual/index.html${m[1] ?? ''}`
           const pv = req.url?.match(/^\/privacy\/?(\?.*)?$/)
           if (pv) req.url = `/privacy/index.html${pv[1] ?? ''}`
+          const sp = req.url?.match(/^\/support\/?(\?.*)?$/)
+          if (sp) req.url = `/support/index.html${sp[1] ?? ''}`
           next()
         })
       },
     },
   ],
-  // Three pages: the React app, the landing page (built to dist/welcome/, served at /) and the
-  // privacy policy (built to dist/privacy/, served at /privacy/).
+  // Four pages: the React app, the landing page (built to dist/welcome/, served at /), the
+  // privacy policy (dist/privacy/, served at /privacy/) and support (dist/support/, served at /support/).
   build: {
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         welcome: fileURLToPath(new URL('./welcome/index.html', import.meta.url)),
         privacy: fileURLToPath(new URL('./privacy/index.html', import.meta.url)),
+        support: fileURLToPath(new URL('./support/index.html', import.meta.url)),
       },
       output: {
         // The chart library changes far less often than app code: it gets its own long-cached file,

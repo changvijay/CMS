@@ -54,6 +54,143 @@ export function combineByDate(platform, rows) {
 
 const MEDIA_LEADERBOARD_COLUMNS = 'platform, account_id, media_id, title, media_type, permalink, thumbnail_url, published_at, reach, views, likes, comments, saves, shares, total_interactions';
 
+/**
+ * Everything the Overview page shows for one user over [since, until]: totals and changes per platform, the daily
+ * series, account cards, top content and short insights. Stored days by default; `live` asks the platforms.
+ */
+export async function buildOverview(userId, { since, until, live = false }) {
+  if (since > until) throw Object.assign(new Error('since must be on or before until.'), { status: 400 });
+  const span = daysBetween(since, until) + 1;
+  const prevUntil = addDays(since, -1);
+  const prevSince = addDays(prevUntil, -(span - 1));
+
+  const [igAccounts, ytAccounts, liAccounts, fbPages] = await Promise.all([
+    getInstagramAccountsByUserId(userId),
+    getYoutubeAccountsByUserId(userId),
+    getLinkedInAccountsByUserId(userId),
+    getFacebookPagesByUserId(userId),
+  ]);
+  const igIds = igAccounts.map((a) => Number(a.id));
+  const ytIds = ytAccounts.map((a) => Number(a.id));
+  const liIds = liAccounts.map((a) => Number(a.id));
+  const accountsByPlatform = { instagram: igAccounts, youtube: ytAccounts, linkedin: liAccounts };
+
+  const platforms = Object.keys(accountsByPlatform);
+  const fbErrors = [];
+  const [currentSets, previousSets, media, fbCurrent, fbPrevious] = await Promise.all([
+    Promise.all(platforms.map((p) => loadDaily(p, accountsByPlatform[p], since, until, { live }))),
+    Promise.all(platforms.map((p) => loadPrevious(p, accountsByPlatform[p], prevSince, prevUntil))),
+    // Only content published in the chosen period, so the list changes with the range instead of
+    // showing the same all-time winner forever.
+    pool.query(
+      `SELECT DISTINCT ON (platform, account_id, media_id) ${MEDIA_LEADERBOARD_COLUMNS}
+         FROM media_snapshots
+        WHERE ((platform = 'instagram' AND account_id = ANY($1)) OR (platform = 'youtube' AND account_id = ANY($2))
+           OR (platform = 'linkedin' AND account_id = ANY($3)) OR (platform = 'facebook' AND account_id = ANY($4)))
+          AND published_at >= $5::date AND published_at < ($6::date + 1)
+        ORDER BY platform, account_id, media_id, captured_on DESC`,
+      [igIds, ytIds, liIds, fbPages.map((p) => Number(p.id)), since, until]),
+    loadFacebookPagesDaily(fbPages, since, until, fbErrors, live),
+    loadFacebookPagesDaily(fbPages, prevSince, prevUntil, null, false, true),
+  ]);
+  const current = Object.fromEntries(platforms.map((p, i) => [p, currentSets[i].rows]));
+  const previousRows = Object.fromEntries(platforms.map((p, i) => [p, previousSets[i]]));
+  current.facebook = fbCurrent;
+  previousRows.facebook = fbPrevious;
+  const fetchErrors = [...currentSets.flatMap((set) => set.errors), ...fbErrors];
+  const source = currentSets.some((set) => set.source === 'live') ? 'live' : 'stored';
+
+  const keys = ['views', 'interactions', 'net_followers'];
+  const igRows = combineByDate('instagram', current.instagram);
+  const ytRows = combineByDate('youtube', current.youtube);
+  const liRows = combineByDate('linkedin', current.linkedin);
+  const fbRows = combineByDate('facebook', current.facebook);
+  const totals = {
+    instagram: sumMetrics(igRows, keys),
+    youtube: sumMetrics(ytRows, keys),
+    linkedin: sumMetrics(liRows, keys),
+    facebook: sumMetrics(fbRows, keys),
+  };
+  const previous = {
+    instagram: sumMetrics(combineByDate('instagram', previousRows.instagram), keys),
+    youtube: sumMetrics(combineByDate('youtube', previousRows.youtube), keys),
+    linkedin: sumMetrics(combineByDate('linkedin', previousRows.linkedin), keys),
+    facebook: sumMetrics(combineByDate('facebook', previousRows.facebook), keys),
+  };
+  const ALL = ['instagram', 'youtube', 'linkedin', 'facebook'];
+  const combined = Object.fromEntries(keys.map((k) => [k, ALL.reduce((a, p) => a + totals[p][k], 0)]));
+  const combinedPrev = Object.fromEntries(keys.map((k) => [k, ALL.reduce((a, p) => a + previous[p][k], 0)]));
+
+  const byDate = new Map();
+  const blank = (date) => ({ date, instagram_views: 0, youtube_views: 0, linkedin_views: 0, facebook_views: 0 });
+  for (const [rows, key] of [[igRows, 'instagram_views'], [ytRows, 'youtube_views'], [liRows, 'linkedin_views'], [fbRows, 'facebook_views']]) {
+    for (const r of rows) byDate.set(r.date, { ...(byDate.get(r.date) || blank(r.date)), [key]: r.views });
+  }
+  const daily = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+
+  const asItem = (m) => ({
+    platform: m.platform, media_id: m.media_id, title: m.title, media_type: m.media_type, permalink: m.permalink,
+    thumbnail_url: m.thumbnail_url, published_at: m.published_at,
+    views: m.views === null ? null : Number(m.views), reach: m.reach === null ? null : Number(m.reach),
+    likes: m.likes === null ? null : Number(m.likes), comments: m.comments === null ? null : Number(m.comments),
+    engagement_rate: m.engagement_rate,
+  });
+  const ranked = media.rows.map((m) => ({ ...m, engagement_rate: engagementRate(m) }));
+  const audienceOf = (m) => Number(m.views ?? m.reach ?? 0);
+  const leaderboard = ranked
+    .filter((m) => m.engagement_rate !== null && audienceOf(m) >= 100)
+    .sort((a, b) => b.engagement_rate - a.engagement_rate || audienceOf(b) - audienceOf(a))
+    .slice(0, 10)
+    .map(asItem);
+  const top_by_views = ranked
+    .filter((m) => audienceOf(m) > 0)
+    .sort((a, b) => audienceOf(b) - audienceOf(a))
+    .slice(0, 10)
+    .map(asItem);
+
+  const insights = [];
+  const viewsDelta = computeDeltas(combined, combinedPrev).views;
+  if (viewsDelta.change_pct !== null) {
+    insights.push(`Combined views ${viewsDelta.change_pct >= 0 ? 'up' : 'down'} ${Math.abs(viewsDelta.change_pct)}% vs the previous ${span} days.`);
+  }
+  if (combined.views > 0) {
+    const [lead, leadViews] = [['Instagram', totals.instagram.views], ['YouTube', totals.youtube.views], ['LinkedIn', totals.linkedin.views], ['Facebook', totals.facebook.views]]
+      .sort((a, b) => b[1] - a[1])[0];
+    insights.push(`${lead} drives ${Math.round((leadViews / combined.views) * 100)}% of views.`);
+  }
+  const dayTotals = new Map();
+  for (const d of daily) {
+    const weekday = new Date(`${d.date}T00:00:00Z`).getUTCDay();
+    dayTotals.set(weekday, (dayTotals.get(weekday) || 0) + d.instagram_views + d.youtube_views + d.linkedin_views + d.facebook_views);
+  }
+  if (dayTotals.size) {
+    const [bestDay] = [...dayTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+    insights.push(`${WEEKDAYS[bestDay]} is your strongest day for views.`);
+  }
+  if (leaderboard[0]) insights.push(`Highest engagement rate: "${(leaderboard[0].title || 'Untitled').slice(0, 60)}" on ${leaderboard[0].platform} (${leaderboard[0].engagement_rate}%).`);
+
+  return {
+    source,
+    errors: fetchErrors,
+    range: { since, until, days: span, previous_since: prevSince, previous_until: prevUntil },
+    accounts: { instagram: igAccounts.length, youtube: ytAccounts.length, linkedin: liAccounts.length, facebook: fbPages.length },
+    coverage: { instagram_days: igRows.length, youtube_days: ytRows.length, linkedin_days: liRows.length, facebook_days: fbRows.length },
+    totals: { ...totals, combined },
+    deltas: {
+      instagram: computeDeltas(totals.instagram, previous.instagram),
+      youtube: computeDeltas(totals.youtube, previous.youtube),
+      linkedin: computeDeltas(totals.linkedin, previous.linkedin),
+      facebook: computeDeltas(totals.facebook, previous.facebook),
+      combined: computeDeltas(combined, combinedPrev),
+    },
+    daily,
+    account_cards: buildAccountCards({ ...accountsByPlatform, facebook: fbPages }, current, previousRows),
+    leaderboard,
+    top_by_views,
+    insights,
+  };
+}
+
 export function createInsightsRouter(authenticateToken) {
   const router = express.Router();
 
@@ -131,137 +268,7 @@ export function createInsightsRouter(authenticateToken) {
     if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected; stored history is unavailable.' });
     try {
       const { since, until } = resolveRange(req.query);
-      if (since > until) return res.status(400).json({ error: 'since must be on or before until.' });
-      const span = daysBetween(since, until) + 1;
-      const prevUntil = addDays(since, -1);
-      const prevSince = addDays(prevUntil, -(span - 1));
-
-      const [igAccounts, ytAccounts, liAccounts, fbPages] = await Promise.all([
-        getInstagramAccountsByUserId(req.user.userId),
-        getYoutubeAccountsByUserId(req.user.userId),
-        getLinkedInAccountsByUserId(req.user.userId),
-        getFacebookPagesByUserId(req.user.userId),
-      ]);
-      const igIds = igAccounts.map((a) => Number(a.id));
-      const ytIds = ytAccounts.map((a) => Number(a.id));
-      const liIds = liAccounts.map((a) => Number(a.id));
-      const accountsByPlatform = { instagram: igAccounts, youtube: ytAccounts, linkedin: liAccounts };
-      const live = wantsLive(req.query.live);
-
-      const platforms = Object.keys(accountsByPlatform);
-      const fbErrors = [];
-      const [currentSets, previousSets, media, fbCurrent, fbPrevious] = await Promise.all([
-        Promise.all(platforms.map((p) => loadDaily(p, accountsByPlatform[p], since, until, { live }))),
-        Promise.all(platforms.map((p) => loadPrevious(p, accountsByPlatform[p], prevSince, prevUntil))),
-        // Only content published in the chosen period, so the list changes with the range instead of
-        // showing the same all-time winner forever.
-        pool.query(
-          `SELECT DISTINCT ON (platform, account_id, media_id) ${MEDIA_LEADERBOARD_COLUMNS}
-             FROM media_snapshots
-            WHERE ((platform = 'instagram' AND account_id = ANY($1)) OR (platform = 'youtube' AND account_id = ANY($2))
-               OR (platform = 'linkedin' AND account_id = ANY($3)) OR (platform = 'facebook' AND account_id = ANY($4)))
-              AND published_at >= $5::date AND published_at < ($6::date + 1)
-            ORDER BY platform, account_id, media_id, captured_on DESC`,
-          [igIds, ytIds, liIds, fbPages.map((p) => Number(p.id)), since, until]),
-        loadFacebookPagesDaily(fbPages, since, until, fbErrors, live),
-        loadFacebookPagesDaily(fbPages, prevSince, prevUntil, null, false, true),
-      ]);
-      const current = Object.fromEntries(platforms.map((p, i) => [p, currentSets[i].rows]));
-      const previousRows = Object.fromEntries(platforms.map((p, i) => [p, previousSets[i]]));
-      current.facebook = fbCurrent;
-      previousRows.facebook = fbPrevious;
-      const fetchErrors = [...currentSets.flatMap((set) => set.errors), ...fbErrors];
-      const source = currentSets.some((set) => set.source === 'live') ? 'live' : 'stored';
-
-      const keys = ['views', 'interactions', 'net_followers'];
-      const igRows = combineByDate('instagram', current.instagram);
-      const ytRows = combineByDate('youtube', current.youtube);
-      const liRows = combineByDate('linkedin', current.linkedin);
-      const fbRows = combineByDate('facebook', current.facebook);
-      const totals = {
-        instagram: sumMetrics(igRows, keys),
-        youtube: sumMetrics(ytRows, keys),
-        linkedin: sumMetrics(liRows, keys),
-        facebook: sumMetrics(fbRows, keys),
-      };
-      const previous = {
-        instagram: sumMetrics(combineByDate('instagram', previousRows.instagram), keys),
-        youtube: sumMetrics(combineByDate('youtube', previousRows.youtube), keys),
-        linkedin: sumMetrics(combineByDate('linkedin', previousRows.linkedin), keys),
-        facebook: sumMetrics(combineByDate('facebook', previousRows.facebook), keys),
-      };
-      const ALL = ['instagram', 'youtube', 'linkedin', 'facebook'];
-      const combined = Object.fromEntries(keys.map((k) => [k, ALL.reduce((a, p) => a + totals[p][k], 0)]));
-      const combinedPrev = Object.fromEntries(keys.map((k) => [k, ALL.reduce((a, p) => a + previous[p][k], 0)]));
-
-      const byDate = new Map();
-      const blank = (date) => ({ date, instagram_views: 0, youtube_views: 0, linkedin_views: 0, facebook_views: 0 });
-      for (const [rows, key] of [[igRows, 'instagram_views'], [ytRows, 'youtube_views'], [liRows, 'linkedin_views'], [fbRows, 'facebook_views']]) {
-        for (const r of rows) byDate.set(r.date, { ...(byDate.get(r.date) || blank(r.date)), [key]: r.views });
-      }
-      const daily = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
-
-      const asItem = (m) => ({
-        platform: m.platform, media_id: m.media_id, title: m.title, media_type: m.media_type, permalink: m.permalink,
-        thumbnail_url: m.thumbnail_url, published_at: m.published_at,
-        views: m.views === null ? null : Number(m.views), reach: m.reach === null ? null : Number(m.reach),
-        likes: m.likes === null ? null : Number(m.likes), comments: m.comments === null ? null : Number(m.comments),
-        engagement_rate: m.engagement_rate,
-      });
-      const ranked = media.rows.map((m) => ({ ...m, engagement_rate: engagementRate(m) }));
-      const audienceOf = (m) => Number(m.views ?? m.reach ?? 0);
-      const leaderboard = ranked
-        .filter((m) => m.engagement_rate !== null && audienceOf(m) >= 100)
-        .sort((a, b) => b.engagement_rate - a.engagement_rate || audienceOf(b) - audienceOf(a))
-        .slice(0, 10)
-        .map(asItem);
-      const top_by_views = ranked
-        .filter((m) => audienceOf(m) > 0)
-        .sort((a, b) => audienceOf(b) - audienceOf(a))
-        .slice(0, 10)
-        .map(asItem);
-
-      const insights = [];
-      const viewsDelta = computeDeltas(combined, combinedPrev).views;
-      if (viewsDelta.change_pct !== null) {
-        insights.push(`Combined views ${viewsDelta.change_pct >= 0 ? 'up' : 'down'} ${Math.abs(viewsDelta.change_pct)}% vs the previous ${span} days.`);
-      }
-      if (combined.views > 0) {
-        const [lead, leadViews] = [['Instagram', totals.instagram.views], ['YouTube', totals.youtube.views], ['LinkedIn', totals.linkedin.views], ['Facebook', totals.facebook.views]]
-          .sort((a, b) => b[1] - a[1])[0];
-        insights.push(`${lead} drives ${Math.round((leadViews / combined.views) * 100)}% of views.`);
-      }
-      const dayTotals = new Map();
-      for (const d of daily) {
-        const weekday = new Date(`${d.date}T00:00:00Z`).getUTCDay();
-        dayTotals.set(weekday, (dayTotals.get(weekday) || 0) + d.instagram_views + d.youtube_views + d.linkedin_views + d.facebook_views);
-      }
-      if (dayTotals.size) {
-        const [bestDay] = [...dayTotals.entries()].sort((a, b) => b[1] - a[1])[0];
-        insights.push(`${WEEKDAYS[bestDay]} is your strongest day for views.`);
-      }
-      if (leaderboard[0]) insights.push(`Highest engagement rate: "${(leaderboard[0].title || 'Untitled').slice(0, 60)}" on ${leaderboard[0].platform} (${leaderboard[0].engagement_rate}%).`);
-
-      return res.json({
-        source,
-        errors: fetchErrors,
-        range: { since, until, days: span, previous_since: prevSince, previous_until: prevUntil },
-        accounts: { instagram: igAccounts.length, youtube: ytAccounts.length, linkedin: liAccounts.length, facebook: fbPages.length },
-        coverage: { instagram_days: igRows.length, youtube_days: ytRows.length, linkedin_days: liRows.length, facebook_days: fbRows.length },
-        totals: { ...totals, combined },
-        deltas: {
-          instagram: computeDeltas(totals.instagram, previous.instagram),
-          youtube: computeDeltas(totals.youtube, previous.youtube),
-          linkedin: computeDeltas(totals.linkedin, previous.linkedin),
-          facebook: computeDeltas(totals.facebook, previous.facebook),
-          combined: computeDeltas(combined, combinedPrev),
-        },
-        daily,
-        account_cards: buildAccountCards({ ...accountsByPlatform, facebook: fbPages }, current, previousRows),
-        leaderboard,
-        top_by_views,
-        insights,
-      });
+      return res.json(await buildOverview(req.user.userId, { since, until, live: wantsLive(req.query.live) }));
     } catch (error) {
       if (error.status === 400) return res.status(400).json({ error: error.message });
       console.error('Overview error:', error);

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>Support · CMS Analytics Studio</title>
+  <meta name="description" content="Get help with CMS Analytics Studio and the CMS Studio app: connecting accounts, publishing, auto replies, your data and how to contact us." />
+  <link rel="canonical" href="https://cms.changtechs.com/support/" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <style>@font-face { font-family: 'Geist'; src: url('/fonts/geist-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }</style>
+  <style>
+    :root {
+      --bg: #ffffff; --surface: #ffffff; --soft: #fafafa;
+      --ink: #0a0a0a; --ink-2: #404040; --muted: #737373; --line: #e5e5e5;
+      --accent: #4f46e5; --accent-soft: #eef2ff;
+      --f-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    body { margin: 0; background: var(--bg); color: var(--ink-2); font: 16px/1.7 var(--f-sans); }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    .top { border-bottom: 1px solid var(--line); }
+    .top-in { max-width: 760px; margin: 0 auto; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; text-decoration: none; }
+    .brand img { width: 28px; height: 28px; border-radius: 8px; }
+    .top a.home { font-size: 14px; color: var(--muted); text-decoration: none; }
+    main { max-width: 760px; margin: 0 auto; padding: 40px 16px 120px; }
+    h1 { color: var(--ink); font-size: clamp(30px, 6vw, 42px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .meta { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
+    h2 { color: var(--ink); font-size: 22px; line-height: 1.3; letter-spacing: -0.01em; margin: 48px 0 12px; scroll-margin-top: 16px; }
+    h3 { color: var(--ink); font-size: 17px; margin: 24px 0 6px; }
+    p, ul { margin: 0 0 14px; }
+    ul { padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    strong { color: var(--ink); font-weight: 600; }
+    .summary { background: var(--accent-soft); border-radius: 16px; padding: 20px 22px; margin: 0 0 8px; }
+    .summary p:last-child, .summary ul:last-child { margin-bottom: 0; }
+    .toc { border: 1px solid var(--line); border-radius: 16px; padding: 16px 22px; margin: 24px 0 0; font-size: 15px; }
+    .toc ol { margin: 0; padding-left: 20px; }
+    .table-wrap { overflow-x: auto; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; }
+    table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14.5px; line-height: 1.55; }
+    th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    th { color: var(--ink); background: var(--soft); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+    .mascot-bubble p { margin: 0; font-size: 13.5px; line-height: 1.6; }
+    .mascot-cta { font-size: 12.5px; font-weight: 600; text-decoration: none; }
+    footer div { max-width: 760px; margin: 0 auto; padding: 20px 16px; }
+    .contact-card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; background: var(--accent-soft); border-radius: 16px; padding: 20px 22px; margin: 0 0 8px; }
+    .contact-card p { margin: 0; }
+    .btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
+    .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 560px) { .contact-card { grid-template-columns: 1fr; } .btn { justify-self: start; } }
+    details { border-bottom: 1px solid var(--line); }
+    details:first-of-type { border-top: 1px solid var(--line); }
+    summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; color: var(--ink); font-weight: 600; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--muted); font-weight: 400; font-size: 20px; line-height: 1; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+    details[open] summary::after { transform: rotate(45deg); }
+    summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    details > div { padding: 0 0 14px; }
+    details > div p:last-child, details > div ul:last-child { margin-bottom: 0; }
+  </style>
+  <script type="module" src="/src/support/main.ts"></script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I get an account?", "acceptedAnswer": {"@type": "Answer", "text": "Accounts are set up by us. Join the waiting list and we will contact you when your studio is ready."}}, {"@type": "Question", "name": "How do I sign in?", "acceptedAnswer": {"@type": "Answer", "text": "Go to Sign in and type your username or email address and your password. The app uses the same account."}}, {"@type": "Question", "name": "I forgot my password", "acceptedAnswer": {"@type": "Answer", "text": "Email us from the address on your account and we will help you set a new one."}}, {"@type": "Question", "name": "I was signed out", "acceptedAnswer": {"@type": "Answer", "text": "Sessions expire after a while for your security, and signing out on a device ends its session. Sign in again to carry on."}}, {"@type": "Question", "name": "Which accounts can I connect?", "acceptedAnswer": {"@type": "Answer", "text": "Instagram Professional accounts (Business or Creator), Facebook Pages, YouTube channels and LinkedIn company pages. You can connect several of each."}}, {"@type": "Question", "name": "An account stopped updating", "acceptedAnswer": {"@type": "Answer", "text": "Connections renew themselves. If a platform refuses the renewal, open Connected accounts and press Update token or Reconnect."}}, {"@type": "Question", "name": "How do I disconnect an account?", "acceptedAnswer": {"@type": "Answer", "text": "Remove it from the Connected accounts page (in the app: More, then Connected accounts). Its stored statistics and auto-reply rules are deleted with it. You can also remove our access from your Instagram, Facebook, Google or LinkedIn settings."}}, {"@type": "Question", "name": "It says \"No data stored yet for this period\"", "acceptedAnswer": {"@type": "Answer", "text": "Press Update data. After that the account refreshes every night at 2 AM IST, and you can press Update data once an hour to load the latest numbers."}}, {"@type": "Question", "name": "My audience demographics are empty", "acceptedAnswer": {"@type": "Answer", "text": "Instagram only shares demographics and best time to post for accounts with at least 100 followers."}}, {"@type": "Question", "name": "The times look wrong", "acceptedAnswer": {"@type": "Answer", "text": "All times in the studio are India Standard Time (IST)."}}, {"@type": "Question", "name": "Can I export my data?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Every platform has a Data tab with a CSV download, and the Overview page can be printed or saved as a PDF."}}, {"@type": "Question", "name": "A post failed on one platform", "acceptedAnswer": {"@type": "Answer", "text": "On the progress screen, click Retry for that platform, or reopen the post from Your posts and drafts."}}, {"@type": "Question", "name": "A platform tab shows a red number", "acceptedAnswer": {"@type": "Answer", "text": "Each post type needs the right media, for example a Reel needs one video and a Carousel needs 2 to 10 items. Fix the red message and the number disappears."}}, {"@type": "Question", "name": "Can I schedule posts?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Pick a schedule time in the Social Post wizard, or leave it empty to publish right away. Facebook scheduled posts must be 10 minutes to 30 days ahead."}}, {"@type": "Question", "name": "How do auto replies work?", "acceptedAnswer": {"@type": "Answer", "text": "You create a rule with keywords, a message and a link. When someone comments or sends a DM with that keyword, the studio replies automatically. Use Try it to see exactly which reply would be sent; nothing reaches a follower."}}, {"@type": "Question", "name": "Auto replies are not being sent", "acceptedAnswer": {"@type": "Answer", "text": "The Setup check must be all green. If it is not, click Subscribe again. The rule must be switched On. Test it with Try it. Look at Activity for the error code Instagram returned. Instagram limits apply: one private reply per comment within 7 days, and DMs are answered within 24 hours."}}, {"@type": "Question", "name": "How do I delete my account and data?", "acceptedAnswer": {"@type": "Answer", "text": "Email info@changtechs.com from the address on your account with the subject \"Delete my account\". We delete your account, connected accounts, statistics, posts, media and logs within 30 days."}}, {"@type": "Question", "name": "Can I get a copy of my data?", "acceptedAnswer": {"@type": "Answer", "text": "Download any table as CSV from the Data tabs, or email us and we will send you a copy within 30 days."}}, {"@type": "Question", "name": "What do you do with my data?", "acceptedAnswer": {"@type": "Answer", "text": "Your data runs your studio and nothing else: no ads, no trackers, and we never sell it. The privacy policy has the details."}}, {"@type": "Question", "name": "Can I connect an AI agent like Claude or Cursor?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. On My profile, under AI agents (MCP), create a key and copy the setup line for your agent. The agent can read your analytics, posts and scripts. If you allow changes, it can also save drafts, scripts and auto-reply rules (saved switched off). It can never publish, schedule or delete. Revoke the key any time to cut it off."}}]}</script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="/"><img src="/apple-touch-icon.png" alt="" />CMS Analytics Studio</a>
+      <a class="home" href="/">Back to the website</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="intro">
+      <h1>Support</h1>
+      <p class="meta">Help for CMS Analytics Studio at cms.changtechs.com and the CMS Studio app for Android and iOS.</p>
+
+      <div class="contact-card">
+        <p><strong>Need a hand?</strong> Email us at <a href="mailto:info@changtechs.com">info@changtechs.com</a>. A real person reads every message. Tell us your username, which platform and account, and what you saw on screen. A screenshot helps.</p>
+        <a class="btn" href="mailto:info@changtechs.com?subject=CMS%20Studio%20support">Email support</a>
+      </div>
+
+      <p style="margin-top:20px">Most answers are below. For a walkthrough of every screen with labelled screenshots, read the <a href="/manual/">user manual</a>.</p>
+
+      <nav class="toc" aria-label="Contents">
+        <ol>
+          <li><a href="#start">Signing in</a></li>
+          <li><a href="#connect">Connecting accounts</a></li>
+          <li><a href="#data">Numbers and data</a></li>
+          <li><a href="#publish">Publishing and scheduling</a></li>
+          <li><a href="#replies">Instagram auto replies</a></li>
+          <li><a href="#account">Your account and privacy</a></li>
+          <li><a href="#contact">Contact us</a></li>
+        </ol>
+      </nav>
+    </section>
+
+    <section id="start">
+      <h2>1. Signing in</h2>
+      <details><summary>How do I get an account?</summary><div><p>Accounts are set up by us. Join the <a href="/login#waitlist">waiting list</a> and we will contact you when your studio is ready.</p></div></details>
+      <details><summary>How do I sign in?</summary><div><p>Go to <a href="/login">Sign in</a> and type your username or email address and your password. The app uses the same account.</p></div></details>
+      <details><summary>I forgot my password</summary><div><p>Email us from the address on your account and we will help you set a new one.</p></div></details>
+      <details><summary>I was signed out</summary><div><p>Sessions expire after a while for your security, and signing out on a device ends its session. Sign in again to carry on.</p></div></details>
+    </section>
+
+    <section id="connect">
+      <h2>2. Connecting accounts</h2>
+      <details><summary>Which accounts can I connect?</summary><div><p>Instagram Professional accounts (Business or Creator), Facebook Pages, YouTube channels and LinkedIn company pages. You can connect several of each.</p></div></details>
+      <details><summary>An account stopped updating</summary><div><p>Connections renew themselves. If a platform refuses the renewal, open <strong>Connected accounts</strong> and press <strong>Update token</strong> or <strong>Reconnect</strong>.</p></div></details>
+      <details><summary>How do I disconnect an account?</summary><div><p>Remove it from the Connected accounts page (in the app: More, then Connected accounts). Its stored statistics and auto-reply rules are deleted with it. You can also remove our access from your Instagram, Facebook, Google or LinkedIn settings.</p></div></details>
+    </section>
+
+    <section id="data">
+      <h2>3. Numbers and data</h2>
+      <details><summary>It says "No data stored yet for this period"</summary><div><p>Press <strong>Update data</strong>. After that the account refreshes every night at 2 AM IST, and you can press Update data once an hour to load the latest numbers.</p></div></details>
+      <details><summary>My audience demographics are empty</summary><div><p>Instagram only shares demographics and best time to post for accounts with at least 100 followers.</p></div></details>
+      <details><summary>The times look wrong</summary><div><p>All times in the studio are India Standard Time (IST).</p></div></details>
+      <details><summary>Can I export my data?</summary><div><p>Yes. Every platform has a Data tab with a CSV download, and the Overview page can be printed or saved as a PDF.</p></div></details>
+    </section>
+
+    <section id="publish">
+      <h2>4. Publishing and scheduling</h2>
+      <details><summary>A post failed on one platform</summary><div><p>On the progress screen, click <strong>Retry</strong> for that platform, or reopen the post from <strong>Your posts and drafts</strong>.</p></div></details>
+      <details><summary>A platform tab shows a red number</summary><div><p>Each post type needs the right media, for example a Reel needs one video and a Carousel needs 2 to 10 items. Fix the red message and the number disappears.</p></div></details>
+      <details><summary>Can I schedule posts?</summary><div><p>Yes. Pick a schedule time in the Social Post wizard, or leave it empty to publish right away. Facebook scheduled posts must be 10 minutes to 30 days ahead.</p></div></details>
+    </section>
+
+    <section id="replies">
+      <h2>5. Instagram auto replies</h2>
+      <details><summary>How do auto replies work?</summary><div><p>You create a rule with keywords, a message and a link. When someone comments or sends a DM with that keyword, the studio replies automatically. Use <strong>Try it</strong> to see exactly which reply would be sent; nothing reaches a follower.</p></div></details>
+      <details><summary>Auto replies are not being sent</summary><div><ul><li>The <strong>Setup check</strong> must be all green. If it is not, click <strong>Subscribe</strong> again.</li><li>The rule must be switched <strong>On</strong>. Test it with Try it.</li><li>Look at <strong>Activity</strong> for the error code Instagram returned.</li><li>Instagram limits apply: one private reply per comment within 7 days, and DMs are answered within 24 hours.</li></ul></div></details>
+    </section>
+
+    <section id="account">
+      <h2>6. Your account and privacy</h2>
+      <details><summary>How do I delete my account and data?</summary><div><p>Email <a href="mailto:info@changtechs.com?subject=Delete%20my%20account">info@changtechs.com</a> from the address on your account with the subject "Delete my account". We delete your account, connected accounts, statistics, posts, media and logs within 30 days.</p></div></details>
+      <details><summary>Can I get a copy of my data?</summary><div><p>Download any table as CSV from the Data tabs, or email us and we will send you a copy within 30 days.</p></div></details>
+      <details><summary>Can I connect an AI agent like Claude or Cursor?</summary><div><p>Yes. On <strong>My profile</strong>, under <strong>AI agents (MCP)</strong>, create a key and copy the setup line for your agent. The agent can read your analytics, posts and scripts. If you allow changes, it can also save drafts, scripts and auto-reply rules (saved switched off). It can never publish, schedule or delete. Revoke the key any time to cut it off.</p></div></details>
+      <details><summary>What do you do with my data?</summary><div><p>Your data runs your studio and nothing else: no ads, no trackers, and we never sell it. The <a href="/privacy/">privacy policy</a> has the details.</p></div></details>
+    </section>
+
+    <section id="contact">
+      <h2>7. Contact us</h2>
+      <p>Email <a href="mailto:info@changtechs.com">info@changtechs.com</a>. To help us answer in one go, include:</p>
+      <ul>
+        <li>Your username or the email address on your account.</li>
+        <li>The platform and account name (for example your Instagram handle).</li>
+        <li>What you were doing, what you expected, and any message on screen.</li>
+        <li>Whether you were on the website or the app, and your phone model if it was the app.</li>
+      </ul>
+      <p>Please never send your password. We will never ask for it.</p>
+      <p>CMS Analytics Studio is a product of Chang IT Solution, <a href="https://changtechs.com/">changtechs.com</a>. See also the <a href="/privacy/">privacy policy</a> and the <a href="/manual/">user manual</a>.</p>
+    </section>
+  </main>
+
+  <footer><div>© 2026 CMS Analytics Studio · A product of <a href="https://changtechs.com/">Chang IT Solution</a> · <a href="/privacy/">Privacy</a> · <a href="/manual/">User manual</a></div></footer>
+
+  <div class="mascot" id="mascot" data-mood="happy" hidden>
+    <div class="mascot-fig">
+      <div class="mascot-bubble" role="status" aria-live="polite">
+        <p></p>
+        <a class="mascot-cta" href="/manual/" hidden><span>Read the user manual</span> <span aria-hidden="true">→</span></a>
+      </div>
+      <button class="mascot-btn" type="button" aria-label="Pixel, the studio mascot. Press for a tip">
+        <svg class="pixel" viewBox="0 0 120 100" aria-hidden="true" focusable="false">
+            <g class="pixel-act">
+              <g class="pixel-bob">
+                <g class="pixel-ear pixel-ear-l"><path d="M32 34 C16 31 7 48 10 68 C12 80 23 81 27 70 C29 60 31 48 36 40 Z" /></g>
+                <g class="pixel-ear pixel-ear-r"><path d="M88 34 C104 31 113 48 110 68 C108 80 97 81 93 70 C91 60 89 48 84 40 Z" /></g>
+                <g class="pixel-head">
+                  <line class="pixel-stalk" x1="60" y1="25" x2="60" y2="13" />
+                  <circle class="pixel-bulb" cx="60" cy="9" r="5" />
+                  <rect class="pixel-skull" x="20" y="24" width="80" height="72" rx="24" />
+                  <rect class="pixel-screen" x="30" y="37" width="60" height="44" rx="14" />
+                  <g class="pixel-eyes">
+                    <g class="v e-open"><rect x="41" y="49" width="8" height="12" rx="4" /><rect x="71" y="49" width="8" height="12" rx="4" /></g>
+                    <g class="v e-happy"><path d="M39 58 q6 -8 12 0" /><path d="M69 58 q6 -8 12 0" /></g>
+                    <g class="v e-closed"><path d="M39 55 q6 5 12 0" /><path d="M69 55 q6 5 12 0" /></g>
+                    <g class="v e-wow"><circle class="ring" cx="45" cy="55" r="6" /><circle class="ring" cx="75" cy="55" r="6" /><circle cx="45" cy="55" r="2.2" /><circle cx="75" cy="55" r="2.2" /></g>
+                    <g class="v e-star">
+                      <polygon points="45,49 46.5,52.9 50.7,53.2 47.5,55.8 48.5,59.9 45,57.6 41.5,59.9 42.5,55.8 39.3,53.2 43.5,52.9" />
+                      <polygon points="75,49 76.5,52.9 80.7,53.2 77.5,55.8 78.5,59.9 75,57.6 71.5,59.9 72.5,55.8 69.3,53.2 73.5,52.9" />
+                    </g>
+                    <g class="v e-dizzy"><path d="M41 51 l8 8 M49 51 l-8 8" /><path d="M71 51 l8 8 M79 51 l-8 8" /></g>
+                    <g class="v e-heart">
+                      <path d="M45 60 C38 55 39 49 42.5 49.5 C44 49.7 45 51 45 52 C45 51 46 49.7 47.5 49.5 C51 49 52 55 45 60 Z" />
+                      <path d="M75 60 C68 55 69 49 72.5 49.5 C74 49.7 75 51 75 52 C75 51 76 49.7 77.5 49.5 C81 49 82 55 75 60 Z" />
+                    </g>
+                  </g>
+                  <path class="v m-smile" d="M54 70 q6 5 12 0" />
+                  <path class="v m-open" d="M53 68 q7 10 14 0 Z" />
+                  <circle class="v m-o" cx="60" cy="71" r="3.2" />
+                  <path class="v m-flat" d="M55 71 h10" />
+                  <path class="v m-wavy" d="M53 71 q3.5 -3 7 0 q3.5 3 7 0" />
+                  <g class="v blush"><ellipse cx="37" cy="68" rx="4" ry="2.5" /><ellipse cx="83" cy="68" rx="4" ry="2.5" /></g>
+                </g>
+                <g class="v zzz"><text x="94" y="24">z</text><text x="103" y="13">z</text></g>
+                <g class="v qmark"><text x="70" y="14">?</text></g>
+              </g>
+            </g>
+          </svg>
+      </button>
+    </div>
+  </div>
+</body>
+</html>

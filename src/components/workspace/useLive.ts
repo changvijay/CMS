@@ -15,8 +15,13 @@ export interface LiveOptions {
 
 /** For slow analytics calls that don't change minute to minute. */
 export const ANALYTICS_MAX_AGE = 2 * 60 * 1000;
-/** For numbers read from the database: they only change on a sync, which invalidates them explicitly. */
-export const STORED_MAX_AGE = 30 * 60 * 1000;
+/**
+ * For numbers read from the database. 0: the cached copy is shown at once and checked with the server in the background
+ * every time. They change not only on this tab's sync but also on the nightly job, a sync in another tab or the app,
+ * and a slow sync that finishes after its request timed out; a long max age (saved on the device) hid all of those.
+ * The check is a cheap database read, and an unchanged answer comes back as a 304.
+ */
+export const STORED_MAX_AGE = 0;
 
 /** Older than this is not shown at all. Anything younger is shown at once and refreshed quietly when past its maxAge. */
 const STALE_LIMIT = 7 * 24 * 60 * 60 * 1000;
@@ -111,6 +116,33 @@ export async function loadShared<T>(key: string, load: () => Promise<T>): Promis
 /** Cache key prefixes of numbers read from the database (all platforms, or one). A sync makes them out of date. */
 export function storedDataKeys(platform?: string): string[] {
   return platform ? [`history:${platform}:`, `media:${platform}:`, 'overview:'] : ['history:', 'media:', 'overview:'];
+}
+
+/** Everything else a sync changes, per platform: live panels, the account list (last updated, followers). */
+const SYNCED_LIVE_KEYS: Record<string, string[]> = {
+  instagram: ['acct:', 'stories:', 'accounts:instagram'],
+  youtube: ['yt:', 'vids:', 'accounts:youtube'],
+  linkedin: ['accounts:linkedin'],
+  facebook: ['fb:', 'accounts:facebook'],
+};
+
+/** Every cache key prefix a sync of `platform` (or of everything) makes out of date. */
+export function syncedDataKeys(platform?: string): string[] {
+  const live = platform ? SYNCED_LIVE_KEYS[platform] ?? [] : Object.values(SYNCED_LIVE_KEYS).flat();
+  return [...storedDataKeys(platform), ...live];
+}
+
+/** How long a sync that timed out on our side may keep saving on the server before we look again. */
+const SLOW_SYNC_RECHECK_MS = 60 * 1000;
+
+/**
+ * Call after "Update data", whatever it reported: even a failed or timed-out account may have saved some rows.
+ * An account that timed out is still saving on the server, so its data is reloaded once more a minute later.
+ */
+export function invalidateAfterSync(result: { errors: { code: number }[] } | null, platform?: string) {
+  const keys = syncedDataKeys(platform);
+  invalidateLiveCache(...keys);
+  if (result?.errors.some((e) => e.code === 504)) setTimeout(() => invalidateLiveCache(...keys), SLOW_SYNC_RECHECK_MS);
 }
 
 /**

@@ -14,7 +14,8 @@ import { errorMessage } from '../../utils/errors';
 import { SyncReport } from './SyncReport';
 import { timeAgo } from '../../utils/dates';
 import { formatCompact } from '../charts/viz';
-import { ANALYTICS_MAX_AGE, invalidateLiveCache, useLive } from './useLive';
+import { ANALYTICS_MAX_AGE, invalidateAfterSync, useLive } from './useLive';
+import { useSyncLimit } from './useSyncLimit';
 import { RangePicker } from './RangePicker';
 import { presetRange, type RangeValue } from './range';
 import { LiveBlock } from './ui';
@@ -52,6 +53,7 @@ function Workspace({ token, tab }: { token: string; tab: TabKey }) {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const limit = useSyncLimit(token);
 
   const pagesState = useLive(() => getFacebookPages(token), 'accounts:facebook', true, { maxAge: PAGES_MAX_AGE });
   const pages = pagesState.data?.pages;
@@ -99,9 +101,12 @@ function Workspace({ token, tab }: { token: string; tab: TabKey }) {
     try {
       const result = await syncNow(token, 'facebook', accountId);
       setSyncResult(result);
-      invalidateLiveCache('fb:', 'overview:');
+      limit.track(result);
+      invalidateAfterSync(result, 'facebook');
       setRefreshKey((n) => n + 1);
     } catch (err) {
+      limit.track(err);
+      invalidateAfterSync(null, 'facebook');
       setSyncError(errorMessage(err, 'Update failed'));
     } finally {
       setSyncing(false);
@@ -142,12 +147,12 @@ function Workspace({ token, tab }: { token: string; tab: TabKey }) {
         <div className="ws-toolbar-right">
           {d?.source === 'live' && <span className="ws-updated">Live from Facebook, fetched {timeAgo(d.fetched_at)}</span>}
           {d?.source === 'stored' && d.last_synced_at && <span className="ws-updated">Data updated {timeAgo(d.last_synced_at)}</span>}
-          <button className="btn btn-primary" onClick={update} disabled={syncing || !accountId}>{syncing ? 'Updating…' : 'Update data'}</button>
+          <button className="btn btn-primary" onClick={update} disabled={syncing || !accountId || limit.locked} title={limit.title}>{syncing ? 'Updating…' : limit.label ?? 'Update data'}</button>
         </div>
       </section>
 
       {syncError && <div className="error-banner" role="alert"><span>{syncError}</span></div>}
-      {syncResult && !syncing && <SyncReport result={syncResult} />}
+      {syncResult && !syncing && <SyncReport result={syncResult} onClose={() => setSyncResult(null)} />}
       {d?.source === 'live' && !live && (
         <div className="ws-notice">Nothing was saved for this Page yet, so these numbers are live from Facebook. They’re being saved now and every night from here on.</div>
       )}

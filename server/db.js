@@ -150,6 +150,55 @@ export async function findUserById(id) {
   }
 }
 
+const PUBLIC_USER_COLUMNS = 'id, username, email_address, phone_number, is_active, created_at';
+
+/** Every user (without password hashes), oldest first. */
+export async function listUsers() {
+  if (isDbConnected) {
+    const res = await pool.query(`SELECT ${PUBLIC_USER_COLUMNS} FROM public.users ORDER BY id`);
+    return res.rows;
+  }
+  return memoryDb.users.map(({ password_hash, ...u }) => u);
+}
+
+/** Adds a user. Throws an Error with code 'DUPLICATE' when the username or email is taken. */
+export async function createUser({ username, email_address, phone_number, password_hash }) {
+  if (isDbConnected) {
+    try {
+      const res = await pool.query(
+        `INSERT INTO public.users (username, email_address, phone_number, password_hash)
+         VALUES ($1, $2, $3, $4) RETURNING ${PUBLIC_USER_COLUMNS}`,
+        [username, email_address, phone_number || null, password_hash],
+      );
+      return res.rows[0];
+    } catch (err) {
+      if (err.code === '23505') throw Object.assign(new Error('Username or email is already in use.'), { code: 'DUPLICATE' });
+      throw err;
+    }
+  }
+  const taken = memoryDb.users.some((u) => u.username.toLowerCase() === username.toLowerCase()
+    || u.email_address.toLowerCase() === email_address.toLowerCase());
+  if (taken) throw Object.assign(new Error('Username or email is already in use.'), { code: 'DUPLICATE' });
+  const user = {
+    id: memoryDb.users.reduce((m, u) => Math.max(m, u.id), 0) + 1,
+    username, email_address, phone_number: phone_number || null, password_hash,
+    is_active: true, created_at: new Date().toISOString(),
+  };
+  memoryDb.users.push(user);
+  const { password_hash: _omit, ...publicUser } = user;
+  return publicUser;
+}
+
+/** The stored password hash for one user, or null when the user is unknown. */
+export async function getUserPasswordHash(userId) {
+  if (isDbConnected) {
+    const res = await pool.query('SELECT password_hash FROM users WHERE id = $1', [parseInt(userId, 10)]);
+    return res.rows[0]?.password_hash ?? null;
+  }
+  const u = memoryDb.users.find((user) => user.id === parseInt(userId, 10));
+  return u?.password_hash ?? null;
+}
+
 export async function updateUserPassword(userId, newPasswordHash) {
   if (isDbConnected) {
     await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [

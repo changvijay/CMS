@@ -26,7 +26,7 @@ import { PlatformIcon } from './publish/PlatformIcon';
 import OAuthLogPanel from './OAuthLogPanel';
 import { oauthLog, oauthReplayOnReturn } from '../services/oauthDebug';
 import '../assets/css/workspace.css';
-import { invalidateLiveCache, storedDataKeys } from './workspace/useLive';
+import { invalidateLiveCache, syncedDataKeys } from './workspace/useLive';
 import { SectionSkeleton } from './Skeleton';
 
 type Kind = 'instagram' | 'facebook' | 'youtube' | 'linkedin';
@@ -86,7 +86,7 @@ function useSection<T>(token: string, kind: Kind, load: () => Promise<T>) {
       setNotice(typeof success === 'function' ? success(result) : success);
       setTick((t) => t + 1);
       // Account lists and stored numbers elsewhere in the app are now out of date.
-      invalidateLiveCache('accounts:', 'automation-accounts', ...storedDataKeys());
+      invalidateLiveCache('accounts:', 'automation-accounts', ...syncedDataKeys());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed');
     } finally {

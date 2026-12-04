@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
@@ -22,22 +23,29 @@ import { createInstagramRouter } from './routes/instagram.js';
 import { createPublishRouter } from './routes/publish.js';
 import { createOAuthLogRouter, startOAuthLogSink } from './routes/oauthLog.js';
 import { createWaitlistRouter } from './routes/waitlist.js';
+import { createApiKeysRouter } from './routes/apiKeys.js';
+import { createMcpRouter } from './mcp/index.js';
 import { startPublishSchedule } from './jobs/publishQueue.js';
 import { tokenStatus } from './services/instagramAuth.js';
 import { checkToken as checkInstagramToken } from './services/instagramMessaging.js';
-import { startSnapshotSchedule } from './jobs/snapshot.js';
+import { runNightlyIfDue, runStoriesIfDue, startSnapshotSchedule } from './jobs/snapshot.js';
+import { timingSafeEqual } from 'node:crypto';
 import { catchAsyncErrors, jsonErrorHandler } from './utils/asyncErrors.js';
 import { createRateLimiter } from './utils/rateLimit.js';
-import { ACCESS_TOKEN_TTL, createSession, rotateSession, revokeSession, pruneSessions } from './services/sessions.js';
+import { ACCESS_TOKEN_TTL, createSession, rotateSession, revokeSession, revokeOtherSessions, pruneSessions } from './services/sessions.js';
 import swaggerJsdoc from 'swagger-jsdoc';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   initDb,
   getDbStatus,
+  isDbReady,
   findUserByUsernameOrEmail,
   findUserById,
   updateUserPassword,
+  getUserPasswordHash,
+  listUsers,
+  createUser,
   getInstagramAccountsByUserId,
   getYoutubeAccountsByUserId,
   getDataFromTable,
@@ -66,6 +74,8 @@ if (!JWT_SECRET) {
 }
 
 const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim()).filter(Boolean);
+// gzip text responses (HTML, JS, CSS, JSON): about 557 KB less over the wire on the landing page.
+app.use(compression());
 app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : undefined));
 // Cloud Run (and most hosts) terminate TLS in front of us; trust the forwarded protocol/host.
 app.set('trust proxy', true);
@@ -170,6 +180,10 @@ function authenticateToken(req, res, next) {
 
   if (!token) {
     return res.status(401).json({ error: 'Access token required. Please login.' });
+  }
+  // Personal API keys are for AI agents and only work at /mcp, never on the app's own endpoints.
+  if (token.startsWith('cms_')) {
+    return res.status(401).json({ error: 'API keys only work at /mcp. Do not retry with an API key here.' });
   }
 
   jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }, (err, decoded) => {
@@ -331,6 +345,109 @@ app.post('/api/auth/logout', async (req, res) => {
     console.error('Logout error:', error.message);
   }
   return res.json({ ok: true });
+});
+
+// Changes the signed-in user's password after checking the current one, then signs out their other devices.
+const passwordChangeByUser = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
+
+app.post('/api/auth/change-password', authenticateToken, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, refreshToken } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password are required.' });
+    }
+    const limit = passwordChangeByUser.hit(String(req.user.userId));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+    // bcrypt ignores everything past 72 bytes, so longer passwords would silently be truncated.
+    if (Buffer.byteLength(newPassword, 'utf8') > 72) {
+      return res.status(400).json({ error: 'New password is too long (72 bytes max).' });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ error: 'New password must be different from the current one.' });
+    }
+
+    const stored = await getUserPasswordHash(req.user.userId);
+    if (!stored) return res.status(404).json({ error: 'User profile not found.' });
+    const valid = stored.startsWith('$2a$') || stored.startsWith('$2b$')
+      ? await bcrypt.compare(currentPassword, stored)
+      : stored === currentPassword;
+    // 400 rather than 401/403 so the client doesn't mistake a typo for an expired session.
+    if (!valid) return res.status(400).json({ error: 'Current password is incorrect.' });
+
+    await updateUserPassword(req.user.userId, await bcrypt.hash(newPassword, 10));
+    passwordChangeByUser.reset(String(req.user.userId));
+    try {
+      await revokeOtherSessions(req.user.userId, refreshToken);
+    } catch (err) {
+      console.error('Revoking other sessions failed:', err.message);
+    }
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error('Change password error:', error);
+    return res.status(500).json({ error: 'Server error changing the password.' });
+  }
+});
+
+// User management is only for the owner account (id 1, username "chang"), checked against the database.
+async function requireOwner(req, res, next) {
+  try {
+    const user = await findUserById(req.user.userId);
+    if (!user || String(user.id) !== '1' || user.username !== 'chang') {
+      return res.status(404).json({ error: 'Not found.' });
+    }
+    next();
+  } catch (error) {
+    console.error('Owner check error:', error);
+    return res.status(500).json({ error: 'Server error.' });
+  }
+}
+
+app.get('/api/admin/users', authenticateToken, requireOwner, async (req, res) => {
+  try {
+    return res.json({ users: await listUsers() });
+  } catch (error) {
+    console.error('List users error:', error);
+    return res.status(500).json({ error: 'Server error listing users.' });
+  }
+});
+
+app.post('/api/admin/users', authenticateToken, requireOwner, async (req, res) => {
+  try {
+    const { username, email_address, phone_number, password } = req.body || {};
+    const name = typeof username === 'string' ? username.trim() : '';
+    const email = typeof email_address === 'string' ? email_address.trim().toLowerCase() : '';
+    const phone = typeof phone_number === 'string' ? phone_number.trim() : '';
+    if (!/^[A-Za-z0-9._-]{3,100}$/.test(name)) {
+      return res.status(400).json({ error: 'Username must be 3-100 characters: letters, numbers, dot, dash or underscore.' });
+    }
+    if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    if (phone.length > 20) return res.status(400).json({ error: 'Phone number is too long (20 characters max).' });
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      return res.status(400).json({ error: 'Password is too long (72 bytes max).' });
+    }
+    const user = await createUser({
+      username: name,
+      email_address: email,
+      phone_number: phone,
+      password_hash: await bcrypt.hash(password, 10),
+    });
+    return res.status(201).json({ user });
+  } catch (error) {
+    if (error.code === 'DUPLICATE') return res.status(409).json({ error: error.message });
+    console.error('Create user error:', error);
+    return res.status(500).json({ error: 'Server error creating the user.' });
+  }
 });
 
 setInterval(() => { pruneSessions().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
@@ -915,7 +1032,33 @@ app.get('/api/youtube/dashboard-summary', authenticateToken, async (req, res) =>
 app.use('/api', createAccountsRouter(authenticateToken));
 app.use('/api', createLinkedInRouter(authenticateToken, JWT_SECRET));
 app.use('/api', createLinkedInInsightsRouter(authenticateToken));
+// Scheduled jobs, called by Cloud Scheduler (the in-process timers do not fire while Cloud Run has the instance
+// asleep). Send "Authorization: Bearer <CRON_SECRET>". The job runs inside the request so Cloud Run keeps CPU for it;
+// set the scheduler's attempt deadline to 30 minutes. Calling it again the same night does nothing.
+const cronAuthorized = (req) => {
+  const secret = process.env.CRON_SECRET;
+  const given = (req.headers.authorization || '').replace(/^Bearer /, '');
+  if (!secret || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+const cronRoute = (run) => async (req, res) => {
+  if (!cronAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    return res.json(await run('scheduler'));
+  } catch (err) {
+    console.error('Scheduled job failed:', err);
+    return res.status(500).json({ error: err.message });
+  }
+};
+app.post('/api/cron/nightly', cronRoute(runNightlyIfDue));
+app.post('/api/cron/stories', cronRoute(runStoriesIfDue));
+
 app.use('/api', createHistoryRouter(authenticateToken));
+app.use('/api', createApiKeysRouter(authenticateToken));
+// MCP server for AI agents (signed in with a personal API key from the Profile page).
+app.use(createMcpRouter({ dbReady: isDbReady }));
 app.use('/api', createInsightsRouter(authenticateToken));
 app.use('/api', createDeepRouter(authenticateToken));
 app.use('/api', createWebhooksRouter());
@@ -933,7 +1076,7 @@ app.use('/api', createPublishRouter(authenticateToken));
 
 // SPA Fallback: Serve index.html for non-API routes when frontend build is present
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api') || req.path.startsWith('/api-docs')) {
+  if (req.path.startsWith('/api') || req.path.startsWith('/api-docs') || req.path === '/mcp') {
     return next();
   }
   // A missing script or style (e.g. an old file name from before a deploy) is a 404, not the HTML page:

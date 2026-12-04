@@ -1,6 +1,6 @@
 import type { Platform as PublishPlatform, PublishAccount, WizardState } from '../components/publish/types';
 import { oauthLog } from './oauthDebug';
-import { apiFetch } from './client';
+import { apiFetch, getRefreshToken } from './client';
 
 export interface User {
   id: string | number;
@@ -214,9 +214,34 @@ export interface StoredMedia {
 }
 
 export interface SyncResult {
+  /** When "Update data" can be pressed again (once an hour); null: now. */
+  next_allowed_at?: string | null;
   results: { platform: OverviewPlatform; account_id: string | number; name?: string | null; days_synced: number; media_snapshots: number; stories?: number; reels?: number; live?: boolean }[];
   /** `auth`: the account is logged out or its access stopped working; reconnecting fixes it. */
   errors: { platform: OverviewPlatform; account_id: string | number | null; name?: string | null; code: number; reason?: string; message: string; auth?: boolean }[];
+}
+
+/** "Update data" was pressed within the hour after the last one. */
+export class SyncLimitError extends Error {
+  readonly nextAllowedAt: string | null;
+  constructor(message: string, nextAllowedAt: string | null) {
+    super(message);
+    this.name = 'SyncLimitError';
+    this.nextAllowedAt = nextAllowedAt;
+  }
+}
+
+export interface SyncStatus {
+  /** When "Update data" can be pressed again; null: now. */
+  next_allowed_at: string | null;
+  interval_minutes: number;
+  nightly: { period: string; started_at: string; finished_at: string | null } | null;
+}
+
+export async function fetchSyncStatus(token: string): Promise<SyncStatus> {
+  const response = await apiFetch(`${API_BASE}/sync/status`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`Could not load the update status (${response.status}).`);
+  return response.json();
 }
 
 export async function fetchHistory(
@@ -260,10 +285,11 @@ export async function syncNow(token: string, platform?: OverviewPlatform, accoun
     body: JSON.stringify({ platform, accountId }),
   });
   const data = await response.json();
+  if (response.status === 429) throw new SyncLimitError(data.error || 'You can update data once an hour.', data.next_allowed_at ?? null);
   if (!Array.isArray(data.results) && !Array.isArray(data.errors)) {
     throw new Error(`Sync error ${response.status}: ${data.error || 'Sync failed'}`);
   }
-  return { results: data.results || [], errors: data.errors || [] };
+  return { results: data.results || [], errors: data.errors || [], next_allowed_at: data.next_allowed_at ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -815,6 +841,55 @@ export async function sendJson<T>(token: string, method: string, path: string, b
     throw new Error(`Error ${response.status}: ${data.error || 'Request failed'}`);
   }
   return data as T;
+}
+
+/** Changes the signed-in user's password; other devices are signed out, this one stays signed in. */
+export function changePassword(token: string, currentPassword: string, newPassword: string): Promise<{ ok: true }> {
+  return sendJson(token, 'POST', 'auth/change-password', { currentPassword, newPassword, refreshToken: getRefreshToken() });
+}
+
+/** A personal API key for AI agents (the MCP server). The key itself is only ever returned when it is made. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  key_prefix: string;
+  can_write: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export async function listApiKeys(token: string): Promise<ApiKey[]> {
+  return (await getJsonOrThrow<{ keys: ApiKey[] }>(token, 'api-keys', 'API keys')).keys;
+}
+
+export function createApiKey(token: string, name: string, canWrite: boolean): Promise<{ key: string; api_key: ApiKey }> {
+  return sendJson(token, 'POST', 'api-keys', { name, can_write: canWrite });
+}
+
+export function revokeApiKey(token: string, id: string): Promise<void> {
+  return sendJson(token, 'DELETE', `api-keys/${encodeURIComponent(id)}`);
+}
+
+/** True for the owner account, the only one allowed to manage users (the server checks this too). */
+export function isOwner(user: User): boolean {
+  return String(user.id) === '1' && user.username === 'chang';
+}
+
+export interface NewUser {
+  username: string;
+  email_address: string;
+  phone_number?: string;
+  password: string;
+}
+
+export async function fetchUsers(token: string): Promise<User[]> {
+  const data = await sendJson<{ users: User[] }>(token, 'GET', 'admin/users');
+  return data.users;
+}
+
+export async function createUser(token: string, body: NewUser): Promise<User> {
+  const data = await sendJson<{ user: User }>(token, 'POST', 'admin/users', body);
+  return data.user;
 }
 
 export async function fetchAutomationRules(token: string): Promise<AutomationRule[]> {

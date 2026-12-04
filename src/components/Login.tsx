@@ -47,7 +47,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
       <div className={`login-card${mode === 'waitlist' ? ' is-waitlist' : ''}`}>
         {/* Header Branding */}
         <div className="login-header">
-          <img className="brand-logo-full" src="/brand/logo.png" alt="CMS, Chang Content Management System" width="200" height="152" />
+          <img className="brand-logo-full" src="/brand/logo.webp" alt="CMS, Chang Content Management System" width="200" height="152" />
           <h1>{mode === 'signin' ? 'Welcome Back' : 'Join the waiting list'}</h1>
           <p>{mode === 'signin'
             ? 'Sign in to manage your connected Instagram accounts'

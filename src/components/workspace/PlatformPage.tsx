@@ -11,7 +11,8 @@ import {
   type SyncResult,
 } from '../../services/api';
 import { errorMessage } from '../../utils/errors';
-import { ANALYTICS_MAX_AGE, STORED_MAX_AGE, invalidateLiveCache, storedDataKeys, useLive } from './useLive';
+import { ANALYTICS_MAX_AGE, STORED_MAX_AGE, invalidateAfterSync, useLive } from './useLive';
+import { useSyncLimit } from './useSyncLimit';
 import { timeAgo } from '../../utils/dates';
 import { ProfileHeader } from './ProfileHeader';
 import { RangePicker } from './RangePicker';
@@ -70,6 +71,7 @@ function Workspace({ token, platform, tab }: { token: string; platform: Platform
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const limit = useSyncLimit(token);
   const [searchParams] = useSearchParams();
   const requestedAccount = searchParams.get('account');
   // A picked account applies until the ?account= link changes.
@@ -111,13 +113,16 @@ function Workspace({ token, platform, tab }: { token: string; platform: Platform
     try {
       const result = await syncNow(token, platform, accountId || undefined);
       setSyncResult(result);
-      if (result.results.length) invalidateLiveCache(...storedDataKeys(platform));
+      limit.track(result);
+      invalidateAfterSync(result, platform);
     } catch (err) {
+      limit.track(err);
+      invalidateAfterSync(null, platform);
       setSyncError(errorMessage(err, 'Update failed'));
     } finally {
       setSyncing(false);
     }
-  }, [token, platform, accountId]);
+  }, [token, platform, accountId, limit]);
 
   const account = accounts?.find((a) => String(a.id) === accountId);
   const hasData = !!history && history.coverage.days_with_data > 0;
@@ -142,7 +147,7 @@ function Workspace({ token, platform, tab }: { token: string; platform: Platform
               : <>Press <b>Update data</b> to copy your latest {name} numbers into your dashboard. It takes a few seconds, and after that
                 it refreshes automatically every night.</>}
           </p>
-          <button className="btn btn-primary" onClick={handleSync} disabled={syncing}>{syncing ? 'Updating…' : 'Update data'}</button>
+          <button className="btn btn-primary" onClick={handleSync} disabled={syncing || limit.locked} title={limit.title}>{syncing ? 'Updating…' : limit.label ?? 'Update data'}</button>
         </div>
       );
     }
@@ -150,7 +155,7 @@ function Workspace({ token, platform, tab }: { token: string; platform: Platform
     if (tab === 'strategy') return <StrategyTab platform={platform} media={media} {...live} />;
     if (tab === 'data') return <DataTab platform={platform} history={history} />;
     return <OverviewTab platform={platform} history={history} media={media} />;
-  }, [account, tab, platform, token, accountId, range.since, range.until, loading, history, hasData, media, name, handleSync, syncing]);
+  }, [account, tab, platform, token, accountId, range.since, range.until, loading, history, hasData, media, name, handleSync, syncing, limit]);
 
   if (accounts && accounts.length === 0 && !error) {
     return (
@@ -188,12 +193,12 @@ function Workspace({ token, platform, tab }: { token: string; platform: Platform
           <div className="ws-toolbar-right">
             {history?.source === 'live' && history.fetched_at && <span className="ws-updated">Live from {name}, fetched {timeAgo(history.fetched_at)}</span>}
             {history?.source !== 'live' && history?.last_synced_at && <span className="ws-updated">Data updated {timeAgo(history.last_synced_at)}</span>}
-            <button className="btn btn-primary" onClick={handleSync} disabled={syncing || !accountId}>{syncing ? 'Updating…' : 'Update data'}</button>
+            <button className="btn btn-primary" onClick={handleSync} disabled={syncing || !accountId || limit.locked} title={limit.title}>{syncing ? 'Updating…' : limit.label ?? 'Update data'}</button>
           </div>
         </section>
 
         {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
-        {syncResult && !syncing && <SyncReport result={syncResult} />}
+        {syncResult && !syncing && <SyncReport result={syncResult} onClose={() => setSyncResult(null)} />}
         {history && hasData && history.coverage.days_with_data < history.range.days && ['overview', 'data'].includes(tab) && (
           <div className="ws-notice">
             Showing {history.coverage.days_with_data} of {history.range.days} days. The rest {history.source === 'live' ? `are not available from ${name}` : 'are not stored yet'}

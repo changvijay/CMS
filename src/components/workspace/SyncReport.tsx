@@ -13,10 +13,11 @@ function doneText(r: SyncResult['results'][number]) {
  * What "Update data" did, one line per account: updated, logged out (reconnect), or failed for another reason.
  * Accounts are updated at the same time and separately, so one problem never hides the others' results.
  */
-export function SyncReport({ result }: { result: SyncResult }) {
+export function SyncReport({ result, onClose }: { result: SyncResult; onClose: () => void }) {
   const { results, errors } = result;
+  const close = <button type="button" className="sync-report-close" onClick={onClose} aria-label="Close update results">×</button>;
   if (!results.length && !errors.length) {
-    return <div className="ws-notice" role="status">No connected accounts to update. Add one on the Accounts page.</div>;
+    return <div className="ws-notice sync-report-empty" role="status">No connected accounts to update. Add one on the Accounts page.{close}</div>;
   }
   const loggedOut = errors.filter((e) => e.auth).length;
   const failed = errors.length - loggedOut;
@@ -29,6 +30,7 @@ export function SyncReport({ result }: { result: SyncResult }) {
   return (
     <section className={`sync-report ${errors.length ? 'has-problems' : 'all-ok'}`} role="status" aria-label="Update results">
       <p className="sync-report-head">{errors.length ? 'Update finished with problems' : 'Everything is up to date'} <span>{summary}</span></p>
+      {close}
       <ul>
         {errors.map((e) => (
           <li key={`e-${e.platform}-${e.account_id}`} className={e.auth ? 'sync-auth' : 'sync-fail'}>

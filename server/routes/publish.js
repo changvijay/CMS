@@ -19,6 +19,24 @@ const fail = (res, err, fallback) => {
   return res.status(status >= 400 && status < 600 ? status : 500).json({ error: err?.message || fallback });
 };
 
+/** The user's latest 50 posts (drafts, scheduled and published) with each platform's status. */
+export async function listPosts(userId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.status, p.schedule_at, p.created_at, p.updated_at, p.wizard_state->'shared'->>'title' AS title,
+            COALESCE(json_agg(json_build_object('platform', t.platform, 'status', t.status, 'permalink', t.permalink)) FILTER (WHERE t.id IS NOT NULL), '[]') AS targets
+       FROM posts p LEFT JOIN post_targets t ON t.post_id = p.id
+      WHERE p.user_id = $1 GROUP BY p.id ORDER BY p.updated_at DESC LIMIT 50`,
+    [userId]
+  );
+  return rows;
+}
+
+/** Saves a draft post. Drafts are only ever published from the Social Post wizard, after the user reviews them. */
+export async function createDraft(userId, wizardState, db = pool) {
+  const { rows } = await db.query('INSERT INTO posts (user_id, wizard_state) VALUES ($1, $2) RETURNING id, status, updated_at', [userId, wizardState || {}]);
+  return rows[0];
+}
+
 export function createPublishRouter(authenticateToken) {
   const router = express.Router();
   router.use('/publish', authenticateToken, (req, res, next) => (isDbReady() ? next() : res.status(503).json({ error: 'Database is not connected.' })));
@@ -157,19 +175,11 @@ export function createPublishRouter(authenticateToken) {
   };
 
   router.get('/publish/posts', async (req, res) => {
-    const { rows } = await pool.query(
-      `SELECT p.id, p.status, p.schedule_at, p.created_at, p.updated_at, p.wizard_state->'shared'->>'title' AS title,
-              COALESCE(json_agg(json_build_object('platform', t.platform, 'status', t.status, 'permalink', t.permalink)) FILTER (WHERE t.id IS NOT NULL), '[]') AS targets
-         FROM posts p LEFT JOIN post_targets t ON t.post_id = p.id
-        WHERE p.user_id = $1 GROUP BY p.id ORDER BY p.updated_at DESC LIMIT 50`,
-      [req.user.userId]
-    );
-    res.json({ posts: rows });
+    res.json({ posts: await listPosts(req.user.userId) });
   });
 
   router.post('/publish/posts', async (req, res) => {
-    const { rows } = await pool.query('INSERT INTO posts (user_id, wizard_state) VALUES ($1, $2) RETURNING id, status, updated_at', [req.user.userId, req.body?.wizard || {}]);
-    res.status(201).json({ post: rows[0] });
+    res.status(201).json({ post: await createDraft(req.user.userId, req.body?.wizard) });
   });
 
   router.patch('/publish/posts/:id', async (req, res) => {

@@ -39,12 +39,12 @@ export async function getFacebookPagesByUserId(userId) {
 }
 
 /** The user's chosen Facebook Page, or their most recently added one. */
-async function pickPage(userId, pageId) {
+export async function pickPage(userId, pageId) {
   const rows = await getFacebookPagesByUserId(userId);
   return rows.find((r) => String(r.id) === String(pageId)) || rows[0] || null;
 }
 
-function checkedRange(query) {
+export function checkedRange(query) {
   const { since, until } = resolveRange(query);
   if (since > until) throw Object.assign(new Error('since must be on or before until.'), { status: 400 });
   if (daysBetween(since, until) + 1 > MAX_DAYS) throw Object.assign(new Error(`Pick a range of at most ${MAX_DAYS} days.`), { status: 400 });

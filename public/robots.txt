@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+Disallow: /api-docs
+
+Sitemap: https://cms.changtechs.com/sitemap.xml

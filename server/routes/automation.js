@@ -8,6 +8,35 @@ const WEBHOOK_FIELDS = 'comments,messages';
 const RULE_FIELDS = ['name', 'is_active', 'triggers', 'keywords', 'match_type', 'scope', 'media_id', 'media_label', 'media_permalink', 'reply_text', 'link_url', 'comment_reply_text', 'disclose_automation', 'cooldown_hours'];
 const MEDIA_PICKER_FIELDS = 'id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp';
 
+/** A user's auto-reply rules with their account name and how many replies each has sent. */
+export async function listRules(userId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT r.*, a.page_name AS account_name,
+            (SELECT COUNT(*) FROM automation_events e WHERE e.rule_id = r.id AND e.status = 'sent')::int AS sent_count
+       FROM automation_rules r JOIN instagram_accounts a ON a.id = r.account_id
+      WHERE r.user_id = $1 ORDER BY r.id`, [userId]);
+  return rows;
+}
+
+/**
+ * Saves a new auto-reply rule on one of the user's Instagram accounts. `forceInactive` saves it switched off whatever
+ * the input says (rules made by an AI agent: the user reviews and turns them on in the app).
+ * Returns { rule } or { status, error, errors? }.
+ */
+export async function createRule(userId, input, { forceInactive = false, db = pool } = {}) {
+  const account = (await getInstagramAccountsByUserId(userId)).find((a) => String(a.id) === String(input?.account_id)) ?? null;
+  if (!account) return { status: 404, error: 'Choose one of your connected Instagram accounts.' };
+  const { errors, value: v } = validateRule(input ?? {});
+  if (errors.length) return { status: 400, error: errors.join(' '), errors };
+  const isActive = forceInactive ? false : v.is_active;
+  const { rows } = await db.query(
+    `INSERT INTO automation_rules (user_id, account_id, name, is_active, triggers, keywords, match_type, scope, media_id, media_label, media_permalink, reply_text, link_url, comment_reply_text, disclose_automation, cooldown_hours)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+    [userId, account.id, v.name, isActive, v.triggers, v.keywords, v.match_type, v.scope, v.media_id, v.media_label, v.media_permalink, v.reply_text, v.link_url, v.comment_reply_text, v.disclose_automation, v.cooldown_hours]
+  );
+  return { rule: rows[0] };
+}
+
 const toError = (e) => ({ code: e?.code ?? 500, message: e?.message ?? 'Unknown error', reason: e?.reason });
 
 export function createAutomationRouter(authenticateToken, { env = process.env } = {}) {
@@ -23,12 +52,7 @@ export function createAutomationRouter(authenticateToken, { env = process.env } 
 
   router.get('/automation/rules', async (req, res) => {
     try {
-      const { rows } = await pool.query(
-        `SELECT r.*, a.page_name AS account_name,
-                (SELECT COUNT(*) FROM automation_events e WHERE e.rule_id = r.id AND e.status = 'sent')::int AS sent_count
-           FROM automation_rules r JOIN instagram_accounts a ON a.id = r.account_id
-          WHERE r.user_id = $1 ORDER BY r.id`, [req.user.userId]);
-      res.json({ rules: rows });
+      res.json({ rules: await listRules(req.user.userId) });
     } catch (error) {
       console.error('List rules error:', error.message);
       res.status(500).json({ error: 'Failed to load rules.' });
@@ -37,16 +61,9 @@ export function createAutomationRouter(authenticateToken, { env = process.env } 
 
   router.post('/automation/rules', async (req, res) => {
     try {
-      const account = await ownedAccount(req.user.userId, req.body?.account_id);
-      if (!account) return res.status(404).json({ error: 'Choose one of your connected Instagram accounts.' });
-      const { errors, value: v } = validateRule(req.body ?? {});
-      if (errors.length) return res.status(400).json({ error: errors.join(' '), errors });
-      const { rows } = await pool.query(
-        `INSERT INTO automation_rules (user_id, account_id, name, is_active, triggers, keywords, match_type, scope, media_id, media_label, media_permalink, reply_text, link_url, comment_reply_text, disclose_automation, cooldown_hours)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-        [req.user.userId, account.id, v.name, v.is_active, v.triggers, v.keywords, v.match_type, v.scope, v.media_id, v.media_label, v.media_permalink, v.reply_text, v.link_url, v.comment_reply_text, v.disclose_automation, v.cooldown_hours]
-      );
-      res.status(201).json({ rule: rows[0] });
+      const out = await createRule(req.user.userId, req.body);
+      if (!out.rule) return res.status(out.status).json(out.errors ? { error: out.error, errors: out.errors } : { error: out.error });
+      res.status(201).json({ rule: out.rule });
     } catch (error) {
       console.error('Create rule error:', error.message);
       res.status(500).json({ error: 'Failed to save the rule.' });

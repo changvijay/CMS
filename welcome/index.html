@@ -12,9 +12,8 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <style>@font-face { font-family: 'Geist'; src: url('/fonts/geist-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }</style>
   <script>
     // Hide the hero until the intro animation starts, so it never flashes in twice.
     // Safety net: show everything after 3 seconds even if the motion script fails to load.
@@ -31,7 +30,7 @@
     "mainEntity": [
       { "@type": "Question", "name": "How much does the studio cost?", "acceptedAnswer": { "@type": "Answer", "text": "₹7,999 a year plus GST for one brand on Instagram, Facebook, YouTube and LinkedIn. Every feature is included and there are no per account fees." } },
       { "@type": "Question", "name": "Which accounts can I connect?", "acceptedAnswer": { "@type": "Answer", "text": "Instagram Professional accounts (Business or Creator), Facebook Pages, YouTube channels and LinkedIn company pages. You can connect several of each." } },
-      { "@type": "Question", "name": "How fresh are the numbers?", "acceptedAnswer": { "@type": "Answer", "text": "Every account is refreshed every night at 2:30 AM IST. Press Update data at any time to load the latest numbers in a few seconds." } },
+      { "@type": "Question", "name": "How fresh are the numbers?", "acceptedAnswer": { "@type": "Answer", "text": "Every account is refreshed every night at 2 AM IST. Press Update data (once an hour) to load the latest numbers in a few seconds." } },
       { "@type": "Question", "name": "How do Instagram auto replies work?", "acceptedAnswer": { "@type": "Answer", "text": "You create a rule with keywords, a message and a link. When someone comments or sends a DM with that keyword, the studio replies automatically. Instagram allows one private reply per comment within 7 days, and DM replies within 24 hours." } },
       { "@type": "Question", "name": "Can I schedule posts?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pick a schedule time in the Social Post wizard, or leave it empty to publish right away. Facebook scheduled posts must be 10 minutes to 30 days ahead." } },
       { "@type": "Question", "name": "Why are my audience demographics empty?", "acceptedAnswer": { "@type": "Answer", "text": "Instagram only shares demographics and best time to post for accounts with at least 100 followers." } },
@@ -580,7 +579,7 @@
 
   <header class="nav" id="nav">
     <a href="/" class="brand title-3" aria-label="CMS Analytics Studio home">
-      <img class="brand-logo" src="/brand/logo-mark.png" alt="CMS" width="83" height="32" />
+      <img class="brand-logo" src="/brand/logo-mark.webp" alt="CMS" width="83" height="32" />
       Analytics Studio
     </a>
     <nav class="nav-links title-4" aria-label="Main">
@@ -633,7 +632,7 @@
           <span class="mascot-anchor" aria-hidden="true"></span>
           <div class="frame">
             <div class="frame-inner">
-              <img src="/welcome/img/hero.webp" width="1440" height="900" alt="Overview dashboard comparing views, interactions and new followers across Instagram, YouTube, LinkedIn and Facebook" fetchpriority="high" />
+              <img src="/welcome/img/hero.webp" srcset="/welcome/img/hero-960.webp 960w, /welcome/img/hero.webp 1440w" sizes="(max-width: 1100px) 100vw, 1080px" width="1440" height="900" alt="Overview dashboard comparing views, interactions and new followers across Instagram, YouTube, LinkedIn and Facebook" fetchpriority="high" />
             </div>
           </div>
         </div>
@@ -855,7 +854,7 @@
           </div>
         </div>
         <div class="facts">
-          <div class="fact reveal"><svg class="ph ph-lg"><use href="#ph-moon-stars"/></svg><strong class="title-2">2:30 AM IST</strong><span class="caption-2">Every account refreshed nightly</span></div>
+          <div class="fact reveal"><svg class="ph ph-lg"><use href="#ph-moon-stars"/></svg><strong class="title-2">2 AM IST</strong><span class="caption-2">Every account refreshed nightly</span></div>
           <div class="fact reveal"><svg class="ph ph-lg"><use href="#ph-clock"/></svg><strong class="title-2">Every 6 hours</strong><span class="caption-2">Instagram stories captured before they expire</span></div>
           <div class="fact reveal"><svg class="ph ph-lg"><use href="#ph-calendar-check"/></svg><strong class="title-2">Every minute</strong><span class="caption-2">Scheduled posts checked and sent on time</span></div>
           <div class="fact reveal"><svg class="ph ph-lg"><use href="#ph-file-csv"/></svg><strong class="title-2">CSV and PDF</strong><span class="caption-2">Export your numbers whenever you need them</span></div>
@@ -1090,7 +1089,7 @@
         <div class="faq">
           <details><summary class="title-3">How much does the studio cost? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">₹7,999 a year plus GST for one brand on Instagram, Facebook, YouTube and LinkedIn. Every feature is included and there are no per account fees.</p></details>
           <details><summary class="title-3">Which accounts can I connect? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">Instagram Professional accounts (Business or Creator), Facebook Pages, YouTube channels and LinkedIn company pages. You can connect several of each.</p></details>
-          <details><summary class="title-3">How fresh are the numbers? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">Every account is refreshed every night at 2:30 AM IST. Press <b>Update data</b> at any time to load the latest numbers in a few seconds.</p></details>
+          <details><summary class="title-3">How fresh are the numbers? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">Every account is refreshed every night at 2 AM IST. Press <b>Update data</b> (once an hour) to load the latest numbers in a few seconds.</p></details>
           <details><summary class="title-3">How do Instagram auto replies work? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">You create a rule with keywords, a message and a link. When someone comments or sends a DM with that keyword, the studio replies automatically. Instagram allows one private reply per comment within 7 days, and DM replies within 24 hours.</p></details>
           <details><summary class="title-3">Can I schedule posts? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">Yes. Pick a schedule time in the Social Post wizard, or leave it empty to publish right away. Facebook scheduled posts must be 10 minutes to 30 days ahead.</p></details>
           <details><summary class="title-3">Why are my audience demographics empty? <svg class="ph"><use href="#ph-plus"/></svg></summary><p class="body-3">Instagram only shares demographics and best time to post for accounts with at least 100 followers.</p></details>
@@ -1128,6 +1127,8 @@
         <a href="#pricing">Pricing</a>
         <a href="#faq">FAQ</a>
         <a href="/manual/">User manual</a>
+        <a href="/support/">Support</a>
+        <a href="/privacy/">Privacy</a>
         <a href="/login#waitlist">Waiting list</a>
         <a href="/login">Sign in</a>
       </nav>

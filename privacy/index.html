@@ -8,9 +8,8 @@
   <meta name="description" content="How the CMS Studio app and CMS Analytics Studio collect, use, share, keep and delete your data." />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <style>@font-face { font-family: 'Geist'; src: url('/fonts/geist-latin.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }</style>
   <style>
     :root {
       --bg: #ffffff; --surface: #ffffff; --soft: #fafafa;
@@ -187,7 +186,7 @@
     </section>
   </main>
 
-  <footer><div>© 2026 CMS Analytics Studio · A product of <a href="https://changtechs.com/">Chang IT Solution</a></div></footer>
+  <footer><div>© 2026 CMS Analytics Studio · A product of <a href="https://changtechs.com/">Chang IT Solution</a> · <a href="/support/">Support</a></div></footer>
 
   <div class="mascot" id="mascot" data-mood="happy" hidden>
     <div class="mascot-fig">

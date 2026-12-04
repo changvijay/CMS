@@ -1,5 +1,6 @@
 // Pixel, the site mascot: which face to show, and what to say when clicked.
-// Copied from ChangMarketReport for the CMS Studio privacy policy page (/privacy). Pure functions so the rules stay easy to test.
+// Copied from ChangMarketReport for the CMS Studio privacy policy (/privacy) and support (/support) pages.
+// Pure functions so the rules stay easy to test. Each page can pass its own lines and section moods.
 
 export const MASCOT_NAME = "Pixel";
 
@@ -7,7 +8,9 @@ export type Mood =
   | "clicked" | "dizzy" | "shy" | "excited" | "surprised" | "sleepy" | "playful"
   | "wow" | "love" | "thinking" | "happy";
 
+// The privacy page's sections; other pages use their own section ids, so the mascot accepts any string.
 export type Section = "intro" | "collect" | "use" | "share" | "keep" | "rights" | "contact" | "other";
+export type SectionLines = Record<string, string[]> & { other: string[] };
 
 export const CLICK_MS = 2500; // happy face after a click
 export const SLEEP_MS = 10000; // no pointer or scroll for this long: falls asleep
@@ -22,10 +25,11 @@ export interface MoodState {
   overCta: boolean;
   fastPointer: boolean;
   dizzy: boolean; // just did a flip after the mouse was shaken
-  section: Section;
+  section: string;
+  sectionMoods?: Partial<Record<string, Mood>>; // defaults to the privacy page's
 }
 
-const SECTION_MOOD: Partial<Record<Section, Mood>> = {
+const SECTION_MOOD: Partial<Record<string, Mood>> = {
   collect: "thinking",
   share: "shy",
   rights: "love",
@@ -43,7 +47,7 @@ export function pickMood(s: MoodState): Mood {
   if (s.now - s.lastActivity >= SLEEP_MS) return "sleepy";
   if (s.now - s.wokeAt < SURPRISE_MS) return "surprised";
   if (s.fastPointer) return "playful";
-  return SECTION_MOOD[s.section] ?? "happy";
+  return (s.sectionMoods ?? SECTION_MOOD)[s.section] ?? "happy";
 }
 
 /**
@@ -54,7 +58,7 @@ export function isShake(turns: number[], now: number, windowMs = 900): boolean {
   return turns.filter((t) => now - t <= windowMs).length >= 4;
 }
 
-export const LINES: Record<Section, string[]> = {
+export const LINES: Record<Section, string[]> & SectionLines = {
   intro: [
     `Hi, I am ${MASCOT_NAME}. I read this whole policy so you can skim it.`,
     "Short version: your data runs your studio, and nothing else.",
@@ -98,8 +102,8 @@ export const LINES: Record<Section, string[]> = {
 };
 
 /** The line for the n-th click (0 based) on a page. Every third click also offers a page link. */
-export function lineFor(section: Section, clickIndex: number): { text: string; showCta: boolean } {
-  const lines = LINES[section] ?? LINES.other;
+export function lineFor(section: string, clickIndex: number, all: SectionLines = LINES): { text: string; showCta: boolean } {
+  const lines = all[section] ?? all.other;
   const i = ((clickIndex % lines.length) + lines.length) % lines.length;
   return { text: lines[i], showCta: clickIndex % 3 === 2 };
 }

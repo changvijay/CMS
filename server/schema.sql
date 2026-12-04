@@ -561,3 +561,29 @@ CREATE TABLE IF NOT EXISTS video_ai_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_video_ai_reports_media ON video_ai_reports (user_id, platform, media_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_video_ai_reports_recent ON video_ai_reports (user_id, created_at DESC);
+
+-- Scheduled jobs: which run is done, so the nightly update happens once a day even with several server instances,
+-- a restart, or both the built-in timer and Cloud Scheduler asking for it.
+CREATE TABLE IF NOT EXISTS job_runs (
+    name VARCHAR(50) PRIMARY KEY,
+    period VARCHAR(20) NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMPTZ
+);
+
+-- "Update data" is limited to once an hour per user; this is when the last one started.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_manual_sync_at TIMESTAMPTZ;
+
+-- Personal API keys for AI agents (the MCP server at /mcp). Only a sha256 hash is stored; the key is shown once.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(60) NOT NULL,
+    key_prefix VARCHAR(12) NOT NULL,
+    key_hash CHAR(64) NOT NULL UNIQUE,
+    can_write BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used_at TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys (user_id);

@@ -68,6 +68,16 @@ export async function revokeSession(token, db = pool) {
   );
 }
 
+/** Signs a user out everywhere except the device holding `keepToken` (after a password change). */
+export async function revokeOtherSessions(userId, keepToken, db = pool) {
+  const keep = typeof keepToken === 'string' && keepToken ? hashToken(keepToken) : '';
+  await db.query(
+    `UPDATE user_sessions SET revoked_at = NOW()
+      WHERE user_id = $1 AND revoked_at IS NULL AND token_hash <> $2 AND (prev_token_hash IS NULL OR prev_token_hash <> $2)`,
+    [userId, keep],
+  );
+}
+
 /** Drops sessions that were revoked or left unused past the idle limit. */
 export async function pruneSessions(db = pool) {
   await db.query(

@@ -7,6 +7,10 @@ import {
   mergeFields, normaliseDate, validateCategory, validateFolder, validateGoal, validateNiche, validateScript, validateTodo,
 } from '../services/scripts/validation.js';
 import { applyGoalChanges, goalLinkChanges } from '../services/scripts/goalProgress.js';
+import {
+  SCRIPT_SELECT, asId, checkLinks, createFolder, createScript, folderSelect, getFolder, getScript, insertScript, listFolders, listScripts,
+  ownedFolder, setCategories, updateScript, withTx,
+} from '../services/scripts/store.js';
 import { PROVIDER_META, isKnownModel, isProviderKey } from '../services/scripts/aiProviders.js';
 import { createAiClient } from '../services/scripts/aiClient.js';
 import {
@@ -20,20 +24,12 @@ import { buildExport, buildTemplate, parseImport } from '../services/scripts/exc
  * calls the user's own provider with their own key (stored encrypted, never sent back).
  */
 
-const SCRIPT_SELECT = `
-  SELECT s.id, s.title, s.notes, s.reference, s.status, to_char(s.deadline, 'YYYY-MM-DD') AS deadline, s.goal_id, s.folder_id,
-         s.created_at, s.modified_at,
-         COALESCE(array_agg(l.category_id::text ORDER BY l.category_id) FILTER (WHERE l.category_id IS NOT NULL), '{}') AS category_ids
-    FROM scripts s LEFT JOIN script_category_links l ON l.script_id = s.id`;
-
 const GOAL_SELECT = `SELECT id, title, target_value, current_progress, to_char(deadline, 'YYYY-MM-DD') AS deadline, completed, created_at FROM script_goals`;
 const TODO_SELECT = `SELECT id, text, completed, priority, to_char(due_date, 'YYYY-MM-DD') AS due_date, created_at FROM script_todos`;
 const NICHE_SELECT = 'SELECT id, title, language, description, created_at FROM script_niches';
 
-const MAX_PAGE_SIZE = 100;
 const MAX_CUSTOM_PROMPTS = 30;
 
-const asId = (v) => (/^\d{1,18}$/.test(String(v ?? '')) ? String(v) : null);
 /** The browser's own "today", so overdue matches what the user sees; IST when it is missing. */
 const todayFrom = (req) => normaliseDate(req.query?.today ?? req.body?.today) || istDateString();
 
@@ -52,112 +48,15 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   };
   const bad = (res, errors) => res.status(400).json({ error: errors.join(' '), errors });
 
-  const withTx = async (fn) => {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const out = await fn(client);
-      await client.query('COMMIT');
-      return out;
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
-  };
-
 
   // ---------------------------------------------------------------- settings row
   const ensureSettingsRow = (db, userId) => db.query('INSERT INTO script_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [userId]);
 
   // ---------------------------------------------------------------- scripts
-  const getScript = async (db, userId, id) => {
-    const { rows } = await db.query(`${SCRIPT_SELECT} WHERE s.id = $1 AND s.user_id = $2 GROUP BY s.id`, [id, userId]);
-    return rows[0] ?? null;
-  };
-
-  const ownedGoal = async (db, userId, goalId) => {
-    if (!goalId) return true;
-    const { rows } = await db.query('SELECT 1 FROM script_goals WHERE id = $1 AND user_id = $2', [goalId, userId]);
-    return rows.length > 0;
-  };
-
-  const ownedFolder = async (db, userId, folderId) => {
-    if (!folderId) return true;
-    const { rows } = await db.query('SELECT 1 FROM script_folders WHERE id = $1 AND user_id = $2', [folderId, userId]);
-    return rows.length > 0;
-  };
-
-  /** The goal and folder a script points at must both belong to the same user. */
-  const checkLinks = async (userId, v) => {
-    if (!(await ownedGoal(pool, userId, v.goal_id))) return 'Linked goal not found.';
-    if (!(await ownedFolder(pool, userId, v.folder_id))) return 'Folder not found.';
-    return null;
-  };
-
-  const setCategories = async (db, userId, scriptId, categoryIds) => {
-    await db.query('DELETE FROM script_category_links WHERE script_id = $1', [scriptId]);
-    if (categoryIds.length) {
-      await db.query(
-        `INSERT INTO script_category_links (script_id, category_id)
-         SELECT $1, id FROM script_categories WHERE user_id = $2 AND id = ANY($3::bigint[]) ON CONFLICT DO NOTHING`,
-        [scriptId, userId, categoryIds]
-      );
-    }
-  };
-
-  const insertScript = async (db, userId, v) => {
-    const { rows } = await db.query(
-      `INSERT INTO scripts (user_id, title, notes, reference, status, deadline, goal_id, folder_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [userId, v.title, v.notes, v.reference, v.status, v.deadline, v.goal_id, v.folder_id ?? null]
-    );
-    const id = rows[0].id;
-    await setCategories(db, userId, id, v.category_ids);
-    await applyGoalChanges(db, userId, goalLinkChanges(null, v.goal_id));
-    return id;
-  };
-
   router.get('/scripts/items', async (req, res) => {
     try {
-      const userId = req.user.userId;
-      const where = ['s.user_id = $1'];
-      const params = [userId];
-      const q = String(req.query.q ?? '').trim();
-      if (q) {
-        params.push(`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
-        where.push(`(s.title ILIKE $${params.length} OR s.notes ILIKE $${params.length} OR s.reference ILIKE $${params.length})`);
-      }
-      const status = String(req.query.status ?? '');
-      if (SCRIPT_STATUSES.includes(status)) {
-        params.push(status);
-        where.push(`s.status = $${params.length}`);
-      } else if (status === 'open') {
-        // Everything still to do: the list view's default, so finished scripts don't crowd it.
-        where.push(`s.status <> 'completed'`);
-      }
-      const category = asId(req.query.category);
-      if (category) {
-        params.push(category);
-        where.push(`EXISTS (SELECT 1 FROM script_category_links c WHERE c.script_id = s.id AND c.category_id = $${params.length})`);
-      }
-      if (req.query.folder === 'none') where.push('s.folder_id IS NULL');
-      else if (asId(req.query.folder)) {
-        params.push(asId(req.query.folder));
-        where.push(`s.folder_id = $${params.length}`);
-      }
-      const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 5, 1), MAX_PAGE_SIZE);
-      const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-      const whereSql = where.join(' AND ');
-      const total = Number((await pool.query(`SELECT COUNT(*)::int AS n FROM scripts s WHERE ${whereSql}`, params)).rows[0]?.n ?? 0);
-      const pages = Math.max(1, Math.ceil(total / pageSize));
-      const current = Math.min(page, pages);
-      const { rows } = await pool.query(
-        // Deadline order: earliest (overdue) first, undated last; same day → most recently edited first.
-        `${SCRIPT_SELECT} WHERE ${whereSql} GROUP BY s.id ORDER BY s.deadline ASC NULLS LAST, s.modified_at DESC, s.id DESC LIMIT ${pageSize} OFFSET ${(current - 1) * pageSize}`,
-        params
-      );
-      res.json({ scripts: rows, total, page: current, pages, pageSize });
+      const { q, status, category, folder, page, pageSize } = req.query;
+      res.json(await listScripts(req.user.userId, { q, status, category, folder, page, pageSize }));
     } catch (err) {
       fail(res, err, 'Failed to load scripts.');
     }
@@ -176,13 +75,9 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
 
   router.post('/scripts/items', async (req, res) => {
     try {
-      const userId = req.user.userId;
-      const { errors, value } = validateScript(req.body ?? {});
-      if (errors.length) return bad(res, errors);
-      const linkError = await checkLinks(userId, value);
-      if (linkError) return bad(res, [linkError]);
-      const script = await withTx(async (db) => getScript(db, userId, await insertScript(db, userId, value)));
-      res.status(201).json({ script });
+      const out = await createScript(req.user.userId, req.body);
+      if (!out.script) return res.status(out.status).json({ error: out.error, errors: out.errors });
+      res.status(201).json({ script: out.script });
     } catch (err) {
       fail(res, err, 'Failed to save the script.');
     }
@@ -190,24 +85,9 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
 
   router.patch('/scripts/items/:id', async (req, res) => {
     try {
-      const userId = req.user.userId;
-      if (!asId(req.params.id)) return res.status(404).json({ error: 'Script not found.' });
-      const existing = await getScript(pool, userId, req.params.id);
-      if (!existing) return res.status(404).json({ error: 'Script not found.' });
-      const { errors, value: v } = validateScript(mergeFields(existing, req.body, SCRIPT_FIELDS));
-      if (errors.length) return bad(res, errors);
-      const linkError = await checkLinks(userId, v);
-      if (linkError) return bad(res, [linkError]);
-      const script = await withTx(async (db) => {
-        await db.query(
-          `UPDATE scripts SET title=$3, notes=$4, reference=$5, status=$6, deadline=$7, goal_id=$8, folder_id=$9, modified_at=NOW() WHERE id=$1 AND user_id=$2`,
-          [existing.id, userId, v.title, v.notes, v.reference, v.status, v.deadline, v.goal_id, v.folder_id]
-        );
-        if (req.body?.category_ids !== undefined) await setCategories(db, userId, existing.id, v.category_ids);
-        await applyGoalChanges(db, userId, goalLinkChanges(existing.goal_id, v.goal_id));
-        return getScript(db, userId, existing.id);
-      });
-      res.json({ script });
+      const out = await updateScript(req.user.userId, req.params.id, req.body);
+      if (!out.script) return res.status(out.status).json(out.errors ? { error: out.error, errors: out.errors } : { error: out.error });
+      res.json({ script: out.script });
     } catch (err) {
       fail(res, err, 'Failed to update the script.');
     }
@@ -257,32 +137,11 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   });
 
   // ---------------------------------------------------------------- folders
-  /** Folder rows with their script counts. `t` is the placeholder number of "today" (overdue and next deadline). */
-  const folderSelect = (t) => `
-    SELECT f.id, f.name, f.color, f.description, f.created_at,
-           COUNT(s.id)::int AS script_count,
-           COUNT(s.id) FILTER (WHERE s.status = 'completed')::int AS done_count,
-           COUNT(s.id) FILTER (WHERE s.status = 'in_progress')::int AS in_progress_count,
-           COUNT(s.id) FILTER (WHERE s.status <> 'completed' AND s.deadline < $${t})::int AS overdue_count,
-           to_char(MIN(s.deadline) FILTER (WHERE s.status <> 'completed' AND s.deadline >= $${t}), 'YYYY-MM-DD') AS next_deadline,
-           to_char(MIN(s.deadline) FILTER (WHERE s.status <> 'completed'), 'YYYY-MM-DD') AS earliest_deadline,
-           GREATEST(f.updated_at, MAX(s.modified_at)) AS last_modified
-      FROM script_folders f LEFT JOIN scripts s ON s.folder_id = f.id`;
-
-  const getFolder = async (userId, id, today = istDateString()) =>
-    (await pool.query(`${folderSelect(3)} WHERE f.id = $1 AND f.user_id = $2 GROUP BY f.id`, [id, userId, today])).rows[0] ?? null;
   const duplicateFolder = (err) => err?.code === '23505';
 
   router.get('/scripts/folders', async (req, res) => {
     try {
-      const userId = req.user.userId;
-      const [folders, unfiled] = await Promise.all([
-        pool.query(`${folderSelect(2)} WHERE f.user_id = $1 GROUP BY f.id ORDER BY last_modified DESC NULLS LAST, f.id DESC`, [userId, todayFrom(req)]),
-        pool.query(
-          `SELECT COUNT(*)::int AS script_count, COUNT(*) FILTER (WHERE status = 'completed')::int AS done_count
-             FROM scripts WHERE user_id = $1 AND folder_id IS NULL`, [userId]),
-      ]);
-      res.json({ folders: folders.rows, unfiled: unfiled.rows[0] ?? { script_count: 0, done_count: 0 }, colors: CATEGORY_COLORS });
+      res.json({ ...(await listFolders(req.user.userId, todayFrom(req))), colors: CATEGORY_COLORS });
     } catch (err) {
       fail(res, err, 'Failed to load folders.');
     }
@@ -300,12 +159,10 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
 
   router.post('/scripts/folders', async (req, res) => {
     try {
-      const { errors, value: v } = validateFolder(req.body ?? {});
-      if (errors.length) return bad(res, errors);
-      const { rows } = await pool.query('INSERT INTO script_folders (user_id, name, color, description) VALUES ($1,$2,$3,$4) RETURNING id', [req.user.userId, v.name, v.color, v.description]);
-      res.status(201).json({ folder: await getFolder(req.user.userId, rows[0].id) });
+      const out = await createFolder(req.user.userId, req.body);
+      if (!out.folder) return res.status(out.status).json({ error: out.error, errors: out.errors });
+      res.status(201).json({ folder: out.folder });
     } catch (err) {
-      if (duplicateFolder(err)) return bad(res, ['You already have a folder with this name.']);
       fail(res, err, 'Failed to create the folder.');
     }
   });

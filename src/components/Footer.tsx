@@ -33,7 +33,7 @@ export function Footer() {
 
         <div className="footer-col">
           <h4>About the data</h4>
-          <p>Numbers come from the Instagram API and the YouTube Analytics and Data APIs. Stored history refreshes every night at 2:30 AM IST, and stories are captured every 6 hours.</p>
+          <p>Numbers come from the Instagram API and the YouTube Analytics and Data APIs. Stored history refreshes every night at 2 AM IST, and stories are captured every 6 hours.</p>
           <a href="/api-docs" target="_blank" rel="noreferrer">API documentation ↗</a>
         </div>
       </div>

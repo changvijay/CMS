@@ -22,7 +22,16 @@ const fx = $('.hero-fx')
 const canvas = $<HTMLCanvasElement>('#heroCanvas')
 const stage = $('.frame-stage')
 const frame = $('.frame')
-if (fx && canvas && stage && frame) {
+// Skipped where it costs more than it gives: narrow screens (the platform chips it wires up are
+// hidden below 1100px anyway), touch-first devices, data saver, and low-end hardware.
+type NavHints = Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } }
+const nav_ = navigator as NavHints
+const lowEnd =
+  (nav_.deviceMemory !== undefined && nav_.deviceMemory < 4) ||
+  (navigator.hardwareConcurrency !== undefined && navigator.hardwareConcurrency < 4) ||
+  nav_.connection?.saveData === true
+const skipScene = lowEnd || !window.matchMedia('(min-width: 1100px) and (pointer: fine)').matches
+if (fx && canvas && stage && frame && !skipScene) {
   const load = () => import('./scene').then((m) => m.startHeroScene({ fx, canvas, stage, frame, reduce }))
   if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 1200 })
   else setTimeout(load, 300)

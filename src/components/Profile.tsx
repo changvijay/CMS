@@ -1,5 +1,8 @@
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { getInstagramAccounts, getYoutubeAccounts, type User } from '../services/api';
+import { changePassword, getInstagramAccounts, getYoutubeAccounts, isOwner, type User } from '../services/api';
+import UserAdmin from './UserAdmin';
+import ApiKeys from './ApiKeys';
 import '../assets/css/workspace.css';
 import { Panel, StatTiles } from './workspace/ui';
 import { useLive } from './workspace/useLive';
@@ -7,6 +10,56 @@ import { useLive } from './workspace/useLive';
 function formatDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '–' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function ChangePassword({ token }: { token: string }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (next.length < 8) return setError('New password must be at least 8 characters.');
+    if (next !== confirm) return setError('The new passwords don’t match.');
+    if (next === current) return setError('New password must be different from the current one.');
+    setBusy(true);
+    try {
+      await changePassword(token, current, next);
+      setCurrent('');
+      setNext('');
+      setConfirm('');
+      setNotice('Password changed. Other devices have been signed out.');
+    } catch (err) {
+      setError((err instanceof Error ? err.message : 'Could not change the password.').replace(/^Error \d+: /, ''));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Change password" sub="You stay signed in here; other devices will need the new password.">
+      {error && <div className="error-banner"><span>{error}</span></div>}
+      {notice && <div className="ws-notice ok" role="status">{notice}</div>}
+      <form className="account-form" onSubmit={submit}>
+        <label><span>Current password</span>
+          <input required type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </label>
+        <label><span>New password</span>
+          <input required type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+          <small>At least 8 characters.</small>
+        </label>
+        <label><span>Confirm new password</span>
+          <input required type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </label>
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
+      </form>
+    </Panel>
+  );
 }
 
 export default function Profile({ user, token, onLogout }: { user: User; token: string; onLogout: () => void }) {
@@ -53,6 +106,12 @@ export default function Profile({ user, token, onLogout }: { user: User; token: 
             ]} />
           )}
         </Panel>
+
+        <ChangePassword token={token} />
+
+        <ApiKeys token={token} />
+
+        {isOwner(user) && <UserAdmin token={token} />}
 
         <Panel title="Session" sub="Signing out ends this session on this device.">
           <button className="btn btn-secondary btn-danger" onClick={onLogout}>Log out</button>
