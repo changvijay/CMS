@@ -1,5 +1,6 @@
 import { pool } from '../db.js';
 import { loadCredentials } from './publishAccounts.js';
+import { notePublishResult } from './instagramHealth.js';
 import { publishInstagram } from './publishers/instagram.js';
 import { publishFacebook } from './publishers/facebook.js';
 import { publishLinkedIn } from './publishers/linkedin.js';
@@ -47,8 +48,9 @@ export async function runTarget(targetId, { publishers = PUBLISHERS, now = () =>
   if (!target) return null;
 
   const setStep = (step) => pool.query('UPDATE post_targets SET step = $2, updated_at = NOW() WHERE id = $1', [target.id, step]).catch(() => {});
+  let creds = null;
   try {
-    const creds = await loadCredentials(target.platform, target.user_id, target.account_id);
+    creds = await loadCredentials(target.platform, target.user_id, target.account_id);
     // Only Facebook and YouTube hold a schedule themselves; anything else reaching here is due now.
     const scheduleAt = target.native_scheduled && target.schedule_at && new Date(target.schedule_at).getTime() > now() ? target.schedule_at : null;
     const result = await publishers[target.platform]({ postType: target.post_type, fields: target.fields, scheduleAt }, creds, setStep);
@@ -65,8 +67,10 @@ export async function runTarget(targetId, { publishers = PUBLISHERS, now = () =>
         [target.id, result.externalId, result.permalink]
       );
     }
+    await notePublishResult(pool, target, creds.account, { result });
   } catch (err) {
     const code = Number(err.code) || 500;
+    await notePublishResult(pool, target, creds?.account, { error: err });
     const retry = Boolean(err.retryable) && target.attempts < MAX_ATTEMPTS;
     if (retry) {
       const at = new Date(now() + backoffMs(target.attempts));

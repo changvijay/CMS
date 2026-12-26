@@ -2,19 +2,20 @@
 
 /** An error from a platform, carrying its exact message. `retryable` = worth trying again later (rate limit, outage). */
 export class PublishError extends Error {
-  constructor(message, { code = 500, retryable = false, step = null } = {}) {
+  constructor(message, { code = 500, retryable = false, step = null, subcode = null } = {}) {
     super(message);
     this.name = 'PublishError';
     this.code = code;
     this.retryable = retryable;
     this.step = step;
+    this.subcode = subcode;
   }
 }
 
 /** Turns a { data } | { error } result into data, or throws the platform's error as-is. */
 export function unwrap(result, step) {
   if (result.error) {
-    throw new PublishError(result.error.message, { code: result.error.code, retryable: Boolean(result.error.retryable), step });
+    throw new PublishError(result.error.message, { code: result.error.code, retryable: Boolean(result.error.retryable), step, subcode: result.error.subcode ?? null });
   }
   return result.data;
 }

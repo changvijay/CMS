@@ -5,6 +5,7 @@ import { invalidateLiveInsights } from '../services/dailyInsights.js';
 import { invalidateFacebookPage } from '../services/facebookInsights.js';
 import { refreshAllLinkedInTokens } from '../services/linkedinAuth.js';
 import { refreshAllInstagramTokens } from '../services/instagramAuth.js';
+import { runHealthJob } from './health.js';
 import { runRetentionJob } from '../services/retention.js';
 import { syncFacebookPage, syncInstagramAccount, syncInstagramStories, syncLinkedInAccount, syncYoutubeAccount } from '../services/syncService.js';
 
@@ -122,6 +123,7 @@ export async function runNightlyIfDue(trigger, now = new Date()) {
   const t0 = Date.now();
   try {
     await runSnapshotJob().catch((err) => console.error('Snapshot job crashed:', err));
+    await runHealthJob(period).catch((err) => console.error('Health job crashed:', err));
     // Old insights are removed after the snapshot, so the database only holds the retention window.
     await runRetentionJob().catch((err) => console.error('Retention job crashed:', err));
     // Tokens are topped up well before they expire, so nobody has to reconnect.

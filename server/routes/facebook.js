@@ -1,7 +1,8 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { pool, isDbReady } from '../db.js';
-import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken, subscribePageWebhooks } from '../services/facebookApi.js';
+import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fbGet, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken, subscribePageWebhooks } from '../services/facebookApi.js';
+import { refreshPageIntegrity } from '../services/pageIntegrity.js';
 import { flowLogger, mask, newFlowId, requestInfo } from '../utils/oauthLog.js';
 import { resolveRedirectUri, safeReturnPath, withParams } from '../utils/oauth.js';
 
@@ -11,17 +12,18 @@ const CALLBACK_PATH = '/api/facebook/callback';
  * Saves Pages for a user (Connect Facebook and pasted tokens share this). One row per Page: saving again updates it.
  * Also fills the linked Instagram account's professional id, so webhooks and publishing can match it.
  */
-export async function savePages(userId, pages, scope, { log = null, keepMissing = false } = {}) {
+export async function savePages(userId, pages, scope, { log = null, keepMissing = false, fbUserId = null } = {}) {
   // A pasted token may lack instagram_basic or report no scopes: then keep what Connect Facebook stored before.
   const ig = keepMissing ? 'COALESCE(EXCLUDED.ig_user_id, facebook_pages.ig_user_id)' : 'EXCLUDED.ig_user_id';
   const sc = keepMissing ? 'COALESCE(EXCLUDED.scope, facebook_pages.scope)' : 'EXCLUDED.scope';
+  const fb = keepMissing ? 'COALESCE(EXCLUDED.fb_user_id, facebook_pages.fb_user_id)' : 'EXCLUDED.fb_user_id';
   for (const p of pages) {
     await pool.query(
-      `INSERT INTO facebook_pages (user_id, page_id, name, picture_url, page_access_token, ig_user_id, scope)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO facebook_pages (user_id, page_id, name, picture_url, page_access_token, ig_user_id, scope, fb_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (user_id, page_id) DO UPDATE SET name = EXCLUDED.name, picture_url = EXCLUDED.picture_url,
-         page_access_token = EXCLUDED.page_access_token, ig_user_id = ${ig}, scope = ${sc}, updated_at = NOW()`,
-      [userId, p.page_id, p.name, p.picture_url, p.access_token, p.ig_user_id, scope]
+         page_access_token = EXCLUDED.page_access_token, ig_user_id = ${ig}, scope = ${sc}, fb_user_id = ${fb}, deauthorized_at = NULL, updated_at = NOW()`,
+      [userId, p.page_id, p.name, p.picture_url, p.access_token, p.ig_user_id, scope, fbUserId]
     );
     log?.step('callback.db_page_saved', { page_id: p.page_id, name: p.name, ig_user_id: p.ig_user_id, page_access_token: mask(p.access_token) });
     if (p.ig_user_id) {
@@ -31,13 +33,16 @@ export async function savePages(userId, pages, scope, { log = null, keepMissing 
   }
 }
 
-/** Turns on policy webhooks for Pages just saved. A failure is logged and reported, but never undoes the connection. */
+/** Turns on webhooks for Pages just saved and reads their current status. A failure is logged and reported, but never undoes the connection. */
 async function subscribePages(pages, log = null) {
   return Promise.all(pages.map(async (p) => {
-    const { error } = await subscribePageWebhooks(p);
-    log?.step('callback.policy_webhook', { page_id: p.page_id, subscribed: !error, error: error || null });
-    if (error) console.warn(`Policy webhook not turned on for Page ${p.page_id}: ${error.message}`);
-    return { page_id: p.page_id, subscribed: !error, error: error?.message ?? null };
+    const [{ error, data }] = await Promise.all([
+      subscribePageWebhooks(p),
+      refreshPageIntegrity(pool, { page_id: p.page_id, page_access_token: p.access_token }).catch((err) => console.warn(`Page status ${p.page_id}: ${err.message}`)),
+    ]);
+    log?.step('callback.policy_webhook', { page_id: p.page_id, subscribed: !error, error: error || null, missing: data?.missing ?? [] });
+    if (error) console.warn(`Webhooks not turned on for Page ${p.page_id}: ${error.message}`);
+    return { page_id: p.page_id, subscribed: !error, error: error?.message ?? null, missing: data?.missing ?? [] };
   }));
 }
 
@@ -100,7 +105,8 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
       if (!pages.length) log.step('callback.no_pages', { hint: 'me/accounts returned nothing: no Page was ticked in the dialog, the user is not a Page admin, or pages_show_list was not granted. Check diag.debug_token granular_scopes above.' });
       if (!pages.length) return finish({ facebook: 'error', message: 'This Facebook login does not manage any Page, or no Page was ticked when connecting.' });
 
-      await savePages(payload.uid, pages, facebookConfig().scopes.join(','), { log });
+      const me = await fbGet('me', user.access_token, { fields: 'id' });
+      await savePages(payload.uid, pages, facebookConfig().scopes.join(','), { log, fbUserId: me.data?.id ? String(me.data.id) : null });
       await subscribePages(pages, log);
       return finish({ facebook: 'connected', name: pages.map((p) => p.name).join(', ') });
     } catch (err) {
@@ -127,14 +133,14 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
     if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
     try {
       const result = await pagesFromPastedToken(req.body?.token);
-      await savePages(req.user.userId, result.pages, result.scopes ? result.scopes.join(',') : null, { keepMissing: true });
+      await savePages(req.user.userId, result.pages, result.scopes ? result.scopes.join(',') : null, { keepMissing: true, fbUserId: result.fbUserId ?? null });
       const webhooks = await subscribePages(result.pages);
       return res.status(201).json({
         kind: result.kind,
         pages: result.pages.map((p) => ({ page_id: p.page_id, name: p.name, ig_user_id: p.ig_user_id })),
         expires_at: result.expiresAt,
         made_long_lived: result.exchanged,
-        policy_webhooks: webhooks,
+        page_webhooks: webhooks,
         other_app: Boolean(result.appId && facebookConfig().appId && result.appId !== String(facebookConfig().appId)),
       });
     } catch (err) {
@@ -144,7 +150,7 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
     }
   });
 
-  // Turns on policy webhooks for a Page connected earlier, or again after Meta switched them off.
+  // Turns on webhooks for a Page connected earlier, or again after Meta switched them off.
   router.post('/facebook-pages/:id/subscribe', authenticateToken, async (req, res) => {
     if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
     if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ error: 'Page not found.' });
@@ -156,7 +162,7 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
       return res.json({ success: true, ...result.data });
     } catch (err) {
       console.error('Subscribing a Facebook Page failed:', err.message);
-      return res.status(500).json({ error: 'Failed to turn on policy events for this Page.' });
+      return res.status(500).json({ error: 'Failed to turn on webhooks for this Page.' });
     }
   });
 

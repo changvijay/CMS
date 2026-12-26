@@ -156,7 +156,7 @@ export function createInstagramRouter(authenticateToken, jwtSecret) {
       // Same account connected again (or added by hand before): update it instead of adding a duplicate.
       const updated = await pool.query(
         `UPDATE instagram_accounts SET page_name = $3, access_token = $4, page_id = $5, ig_user_id = $6, profile_picture_url = $7,
-                token_expires_at = $8, token_refreshed_at = $9, last_refresh_error = NULL, last_refresh_failed_at = NULL
+                token_expires_at = $8, token_refreshed_at = $9, last_refresh_error = NULL, last_refresh_failed_at = NULL, deauthorized_at = NULL
           WHERE user_id = $1 AND (page_id = $5 OR ig_user_id = $6 OR page_id = $6 OR ig_user_id = $2) RETURNING *`,
         [payload.uid, String(me.id), name, token, String(me.id), String(me.user_id || me.id), me.profile_picture_url || null, expiresAt, refreshedAt]
       );

@@ -212,7 +212,7 @@ export async function updateUserPassword(userId, newPasswordHash) {
 }
 
 const INSTAGRAM_COLUMNS = `id, user_id, page_name, access_token, page_id, ig_user_id, created_at,
-  token_expires_at, token_refreshed_at, last_refresh_error, last_refresh_failed_at, profile_picture_url`;
+  token_expires_at, token_refreshed_at, last_refresh_error, last_refresh_failed_at, profile_picture_url, deauthorized_at`;
 
 export async function getInstagramAccountsByUserId(userId) {
   if (isDbConnected) {
@@ -267,7 +267,7 @@ export function isDbReady() {
 
 export async function getAllInstagramAccounts() {
   if (!isDbConnected) return [];
-  const res = await pool.query(`SELECT ${INSTAGRAM_COLUMNS} FROM instagram_accounts`);
+  const res = await pool.query(`SELECT ${INSTAGRAM_COLUMNS} FROM instagram_accounts WHERE deauthorized_at IS NULL`);
   return Promise.all(res.rows.map((a) => refreshIfDue(a)));
 }
 
@@ -292,7 +292,7 @@ export async function getLinkedInAccountsByUserId(userId) {
 
 export async function getAllFacebookPages() {
   if (!isDbConnected) return [];
-  const res = await pool.query('SELECT id, user_id, page_id, name, picture_url, page_access_token FROM facebook_pages');
+  const res = await pool.query('SELECT id, user_id, page_id, name, picture_url, page_access_token FROM facebook_pages WHERE deauthorized_at IS NULL');
   return res.rows;
 }
 

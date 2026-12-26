@@ -6,11 +6,18 @@
 const DEFAULT_LIMIT = 50;
 
 /** Meta sends milliseconds, but some Page payloads carry seconds in `entry.time`. */
-function toDate(value) {
+export function toDate(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return null;
   const date = new Date(n < 1e12 ? n * 1000 : n);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Live events come in `messaging[]`; the Test button in the Meta dashboard sends the same item inside `changes[]`. */
+function policyItems(entry) {
+  const messaging = Array.isArray(entry?.messaging) ? entry.messaging : [];
+  const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+  return [...messaging, ...changes.filter((c) => c?.field === 'messaging_policy_enforcement').map((c) => c.value)];
 }
 
 /** Every policy event in a Page webhook. Other events are skipped; an action we don't know is kept as it is. */
@@ -18,7 +25,7 @@ export function extractPolicyEvents(payload, now = new Date()) {
   if (payload?.object !== 'page' || !Array.isArray(payload.entry)) return [];
   const events = [];
   for (const entry of payload.entry) {
-    for (const item of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+    for (const item of policyItems(entry)) {
       const policy = item?.policy_enforcement;
       const sourceId = String(item?.recipient?.id ?? entry.id ?? '');
       if (!policy || typeof policy !== 'object' || !sourceId) continue;

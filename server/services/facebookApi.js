@@ -230,10 +230,12 @@ export async function pagesFromPastedToken(rawToken) {
   }
   if (!pages.length) throw badToken('This token can’t see any Page. In Graph API Explorer, tick pages_show_list and allow your Page, then generate the token again.');
   const pageInfo = await tokenInfo(pages[0].access_token);
-  return { kind: 'user', pages, expiresAt: pageInfo.expiresAt, scopes: info.scopes, appId: info.appId, exchanged };
+  return { kind: 'user', pages, expiresAt: pageInfo.expiresAt, scopes: info.scopes, appId: info.appId, exchanged,
+    // Person ids differ per app, so another app's id would never match a deauthorize request sent to ours.
+    fbUserId: appId && info.appId === String(appId) ? String(me.data.id) : null };
 }
 
-export const PAGE_WEBHOOK_FIELDS = ['messaging_policy_enforcement'];
+export const PAGE_WEBHOOK_FIELDS = ['messaging_policy_enforcement', 'business_integrity', 'feed'];
 
 /** The webhook fields this app already receives for a Page. */
 async function subscribedFields(page) {
@@ -245,9 +247,10 @@ async function subscribedFields(page) {
 }
 
 /**
- * Turns on the Page's policy webhooks and keeps every field it already had. Meta doesn't document whether a new
+ * Turns on the Page's webhooks and keeps every field it already had. Meta doesn't document whether a new
  * subscription replaces the old fields, so all of them are sent, and the result is read back to check.
- * `page` is { page_id, access_token }. Returns { data: { subscribed_fields } } or { error }; never throws.
+ * If Meta refuses the set, each field is tried on its own, so one missing permission doesn't cost the others.
+ * `page` is { page_id, access_token }. Returns { data: { subscribed_fields, missing } } or { error }; never throws.
  */
 export async function subscribePageWebhooks(page) {
   const { appId } = facebookConfig();
@@ -259,13 +262,21 @@ export async function subscribePageWebhooks(page) {
   const before = await subscribedFields(page);
   if (before.error) return before; // without the current fields, subscribing could drop some
   const wanted = [...new Set([...before.data, ...PAGE_WEBHOOK_FIELDS])];
-  if (wanted.length > before.data.length) {
-    const saved = await fbPost(`${page.page_id}/subscribed_apps`, page.access_token, { subscribed_fields: wanted.join(',') });
-    if (saved.error) return saved;
+  const errors = {};
+  const subscribe = (fields) => fbPost(`${page.page_id}/subscribed_apps`, page.access_token, { subscribed_fields: fields.join(',') });
+  if (wanted.length > before.data.length && (await subscribe(wanted)).error) {
+    let have = before.data;
+    for (const field of wanted.slice(before.data.length)) {
+      const r = await subscribe([...have, field]);
+      if (r.error) errors[field] = r.error;
+      else have = [...have, field];
+    }
   }
   const after = await subscribedFields(page);
   if (after.error) return after;
-  const missing = wanted.filter((f) => !after.data.includes(f));
-  if (missing.length) return { error: { code: 502, message: `Facebook did not turn on: ${missing.join(', ')}` } };
-  return { data: { subscribed_fields: after.data } };
+  const missing = wanted.filter((f) => !after.data.includes(f)).map((f) => ({ field: f, error: errors[f]?.message ?? 'Facebook did not turn it on.' }));
+  if (!PAGE_WEBHOOK_FIELDS.some((f) => after.data.includes(f))) {
+    return { error: errors[PAGE_WEBHOOK_FIELDS[0]] ?? { code: 502, message: `Facebook did not turn on: ${missing.map((m) => m.field).join(', ')}` } };
+  }
+  return { data: { subscribed_fields: after.data, missing } };
 }

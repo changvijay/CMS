@@ -81,18 +81,45 @@ Dry-run records the message that *would* be sent (see the Activity log) and send
 
 To receive real webhooks on your laptop, expose it with a tunnel (`cloudflared tunnel --url http://localhost:5001`) and use a separate Meta test app, since one app has a single callback URL.
 
-### Messenger policy events (API only)
+### Account health (API only)
 
-Meta reports a `warning`, `block` or `unblock` of a Facebook Page's messaging to `POST /api/webhooks/facebook`. Each event is saved in `account_policy_events` and matched to `instagram_accounts` by Instagram user id, through the linked Facebook Page. These events do not cover removed content, recommendations, under-18 availability or monetization.
+Collects what Meta tells us about restrictions and content, and what we notice ourselves. Nothing in the frontend uses it yet.
 
-1. In **Meta for Developers → your app → Webhooks → Page**, set the callback URL to `https://<your-server>/api/webhooks/facebook`, the verify token to `WEBHOOK_VERIFY_TOKEN`, and subscribe to `messaging_policy_enforcement`. `FACEBOOK_APP_SECRET` must be set on the server.
-2. New Pages are subscribed when they are connected. For Pages connected earlier, call `POST /api/facebook-pages/:id/subscribe`.
-3. Read the result with `GET /api/instagram/policy-events?accountId=<id>`: `status` is `ok`, `warning` or `blocked`.
+| What | Where it comes from | Table |
+|---|---|---|
+| Messenger warning / block / unblock | Page webhook `messaging_policy_enforcement` | `account_policy_events` |
+| Page violations, restricted features, appeals | Page webhook `business_integrity` | `account_health_events` (`page_integrity`) |
+| Current Page status | `page_status` API: on connect, after an event, and nightly | `page_integrity_status` |
+| Facebook posts and videos removed, hidden, blocked or muted | Page webhook `feed` | `account_health_events` (`facebook_feed`) |
+| Instagram posts that disappeared (missing on two nights) | Nightly check | `account_health_events` (`missing_media`) |
+| Instagram refused to publish: restricted or suspected spam | Publishing errors | `account_health_events` (`publish_error`) |
+| Copyright match on an Instagram video | When publishing, and nightly for the last 7 days | `account_health_events` (`copyright`) |
+| "Delete my data" requests, with a count of what was deleted | Facebook / Instagram callback | `data_deletion_requests` |
 
-Test it locally (this writes a row to whichever database your `.env` points at):
+Meta does not share recommendation eligibility, availability to people under 18 or monetization status, so those are always `not_available`. It also does not say who removed a post.
+
+**API** (signed-in user, own accounts only)
+
+- `GET /api/instagram/health?accountId=<id>`: the five Account Status items, alerts, and the linked Facebook Page's health
+- `GET /api/facebook-pages/<id>/health`: the same for a Page (`?refresh=true` asks Facebook now)
+- `GET /api/instagram/policy-events?accountId=<id>`: Messenger policy history
+- `POST /api/facebook-pages/<id>/subscribe`: turns the webhooks on again for a Page; `missing` lists fields Meta refused
+
+**Setup in Meta for Developers**
+
+1. **Webhooks → Page**: callback URL `https://<your-server>/api/webhooks/facebook`, verify token `WEBHOOK_VERIFY_TOKEN`, fields `messaging_policy_enforcement`, `business_integrity` and `feed`. `FACEBOOK_APP_SECRET` must be set on the server.
+2. **Facebook Login settings**: deauthorize callback `https://<your-server>/api/meta/facebook/deauthorize`, data deletion callback `https://<your-server>/api/meta/facebook/data-deletion`.
+3. **Instagram → Business login settings**: the same two addresses with `/instagram/` in place of `/facebook/`.
+4. Reconnect Pages that were connected before this feature: it subscribes them and records whose Facebook login they belong to. Deauthorize and deletion requests cannot find Pages without that.
+
+Deauthorizing stops syncing, publishing and auto-replies until the account is connected again. A data deletion request deletes the person's connected accounts and everything stored about them; their CMS login and the posts they wrote in the CMS stay. The confirmation link shows how much of each thing was deleted.
+
+Test locally (this writes to whichever database your `.env` points at):
 
 ```bash
 npm run webhook:simulate -- --account <Facebook Page id> --type policy --action block --reason "Test"
+npm run webhook:simulate -- --account <Facebook Page id> --type integrity
+npm run webhook:simulate -- --account <Facebook Page id> --type feed --action remove
 ```
 
 ### Google Cloud Run

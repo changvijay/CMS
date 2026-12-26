@@ -8,7 +8,7 @@ const BASE = 'https://graph.instagram.com/v24.0';
 
 export function toApiError(json, status) {
   const e = json?.error || {};
-  return { code: e.code || status || 502, message: e.message || 'Instagram API error', reason: e.type };
+  return { code: e.code || status || 502, message: e.message || 'Instagram API error', reason: e.type, ...(e.error_subcode ? { subcode: e.error_subcode } : {}) };
 }
 
 export async function igGet(account, path, params = {}) {

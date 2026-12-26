@@ -59,7 +59,7 @@ export async function refreshInstagramToken(account, { fetchImpl = fetch, now = 
 
 /** Returns the account with a renewed token when renewal is due; otherwise as it was. */
 export async function refreshIfDue(account, opts) {
-  if (!account?.access_token || !refreshDue(account, opts?.now)) return account;
+  if (!account?.access_token || account.deauthorized_at || !refreshDue(account, opts?.now)) return account;
   try {
     return await refreshInstagramToken(account, opts);
   } catch {
@@ -70,7 +70,7 @@ export async function refreshIfDue(account, opts) {
 /** Nightly job: renews every token that is due. */
 export async function refreshAllInstagramTokens() {
   if (!isDbReady()) return;
-  const { rows } = await pool.query('SELECT * FROM instagram_accounts ORDER BY id');
+  const { rows } = await pool.query('SELECT * FROM instagram_accounts WHERE deauthorized_at IS NULL ORDER BY id');
   for (const account of rows) {
     if (!refreshDue(account)) continue;
     const r = await refreshInstagramToken(account);

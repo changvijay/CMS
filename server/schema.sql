@@ -603,3 +603,61 @@ CREATE TABLE IF NOT EXISTS account_policy_events (
     UNIQUE (source_id, event_time, action)          -- Meta retries deliveries
 );
 CREATE INDEX IF NOT EXISTS idx_account_policy_events_ig ON account_policy_events (ig_user_id, event_time DESC);
+
+-- ---------------------------------------------------------------------------
+-- Account health: what Meta tells us about restrictions and content, plus what we notice ourselves
+-- ---------------------------------------------------------------------------
+-- One row per problem or change. source: page_integrity | facebook_feed | missing_media | publish_error | copyright.
+-- status: pending (seen once, not reported yet) | open | resolved | info (history only, nothing to act on).
+-- source_id is the Facebook Page id or the Instagram user id. No foreign keys, same as account_policy_events.
+CREATE TABLE IF NOT EXISTS account_health_events (
+    id BIGSERIAL PRIMARY KEY,
+    source VARCHAR(30) NOT NULL,
+    platform VARCHAR(20) NOT NULL,
+    source_id VARCHAR(100) NOT NULL,
+    ig_user_id VARCHAR(100),
+    event_key VARCHAR(250) NOT NULL,
+    event_type VARCHAR(40) NOT NULL,
+    status VARCHAR(10) NOT NULL DEFAULT 'open',
+    message TEXT,
+    content_id VARCHAR(100),
+    permalink TEXT,
+    details JSONB,
+    event_time TIMESTAMPTZ NOT NULL,
+    resolved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (source, source_id, event_key)
+);
+CREATE INDEX IF NOT EXISTS idx_account_health_events_source ON account_health_events (source_id, event_time DESC);
+CREATE INDEX IF NOT EXISTS idx_account_health_events_ig ON account_health_events (ig_user_id, event_time DESC);
+
+-- The latest answer of Meta's page_status API, one row per Facebook Page
+CREATE TABLE IF NOT EXISTS page_integrity_status (
+    page_id VARCHAR(100) PRIMARY KEY,
+    status VARCHAR(20),                              -- ok | warning | restricted | suspended; NULL = never read
+    violations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    restrictions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    recommended_actions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    action_events JSONB NOT NULL DEFAULT '[]'::jsonb,
+    checked_at TIMESTAMPTZ,                          -- last successful read
+    last_error TEXT,                                 -- why the most recent read failed, if it did
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- "Delete my data" requests sent by Facebook / Instagram. `deleted` holds how much of each thing was removed, never the data.
+CREATE TABLE IF NOT EXISTS data_deletion_requests (
+    id BIGSERIAL PRIMARY KEY,
+    confirmation_code VARCHAR(40) NOT NULL UNIQUE,
+    provider VARCHAR(20) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'completed',
+    deleted JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Whose Facebook login connected the Page: deauthorize and data deletion requests name that person, not the Page
+ALTER TABLE facebook_pages ADD COLUMN IF NOT EXISTS fb_user_id VARCHAR(100);
+CREATE INDEX IF NOT EXISTS idx_facebook_pages_fb_user ON facebook_pages (fb_user_id);
+CREATE INDEX IF NOT EXISTS idx_facebook_pages_page ON facebook_pages (page_id);
+-- Set when the person removed our app; nothing is synced or sent for the account until it is connected again
+ALTER TABLE facebook_pages ADD COLUMN IF NOT EXISTS deauthorized_at TIMESTAMPTZ;
+ALTER TABLE instagram_accounts ADD COLUMN IF NOT EXISTS deauthorized_at TIMESTAMPTZ;

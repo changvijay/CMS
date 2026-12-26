@@ -9,7 +9,7 @@ const KINDS = {
     columns: ['page_name', 'page_id', 'access_token'],
     returning: 'id, user_id, page_name, page_id, created_at',
     // A newly pasted token starts its renewal schedule over.
-    onTokenChange: ', token_refreshed_at = NULL, token_expires_at = NULL, last_refresh_error = NULL, last_refresh_failed_at = NULL',
+    onTokenChange: ', token_refreshed_at = NULL, token_expires_at = NULL, last_refresh_error = NULL, last_refresh_failed_at = NULL, deauthorized_at = NULL',
   },
   youtube: {
     path: 'youtube-accounts',

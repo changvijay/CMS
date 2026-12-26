@@ -1,5 +1,6 @@
 import { graphCall, GRAPH } from '../facebookApi.js';
 import { PublishError, pollUntil, unwrap } from './common.js';
+import { copyrightMatch } from '../instagramHealth.js';
 
 /**
  * Instagram Content Publishing: create a container, wait until Instagram has processed it, then publish it.
@@ -115,10 +116,15 @@ export async function publishInstagram({ postType, fields }, { account, fbPage }
     return false;
   }, { wait, what: 'Instagram media processing' });
 
+  const videoContainers = [];
   let parentParams = plan.parent;
   if (plan.children) {
     const childIds = [];
-    for (const child of plan.children) childIds.push(unwrap(await call('POST', `${host}/${igId}/media`, token, child), 'container').id);
+    for (const child of plan.children) {
+      const { id } = unwrap(await call('POST', `${host}/${igId}/media`, token, child), 'container');
+      childIds.push(id);
+      if (child.video_url) videoContainers.push(id);
+    }
     onStep('poll');
     for (const id of childIds) await waitReady(id);
     parentParams = { ...plan.parent, children: childIds.join(',') };
@@ -127,9 +133,13 @@ export async function publishInstagram({ postType, fields }, { account, fbPage }
 
   onStep('poll');
   await waitReady(container.id);
+  if (plan.parent.video_url) videoContainers.push(container.id);
+  // A separate call that may fail (not every login supports it): a match is reported, never a reason not to publish.
+  const checks = await Promise.all(videoContainers.map((id) => call('GET', `${host}/${id}`, token, { fields: 'copyright_check_status' }).catch(() => ({}))));
+  const matched = checks.map((c) => copyrightMatch(c.data?.copyright_check_status)).filter((c) => c?.matched);
 
   onStep('publish');
   const published = unwrap(await call('POST', `${host}/${igId}/media_publish`, token, { creation_id: container.id }), 'publish');
   const info = await call('GET', `${host}/${published.id}`, token, { fields: 'permalink' });
-  return { externalId: String(published.id), permalink: info.data?.permalink || null };
+  return { externalId: String(published.id), permalink: info.data?.permalink || null, ...(matched.length ? { copyright: { matched: true, matches: matched.flatMap((m) => m.matches) } } : {}) };
 }

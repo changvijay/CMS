@@ -1,5 +1,7 @@
 /** Database access for the auto-reply engine. Kept separate so the engine can be tested with a fake. */
 const ACCOUNT_COLUMNS = 'id, user_id, page_name, page_id, ig_user_id, access_token';
+/** Accounts whose owner removed our app are never answered for. */
+const CONNECTED = '(SELECT * FROM instagram_accounts WHERE deauthorized_at IS NULL) connected';
 
 /**
  * `checkToken(account)` (optional) asks Instagram who the token belongs to; it lets a webhook for an account that has no
@@ -7,12 +9,12 @@ const ACCOUNT_COLUMNS = 'id, user_id, page_name, page_id, ig_user_id, access_tok
  */
 export function createAutomationDb(pool, { checkToken } = {}) {
   const findAccount = async (igId) => {
-    const { rows } = await pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM instagram_accounts WHERE ig_user_id = $1 OR page_id = $1 LIMIT 1`, [String(igId)]);
+    const { rows } = await pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM ${CONNECTED} WHERE ig_user_id = $1 OR page_id = $1 LIMIT 1`, [String(igId)]);
     return rows[0] ?? null;
   };
 
   const backfillIgUserIds = async () => {
-    const { rows } = await pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM instagram_accounts WHERE ig_user_id IS NULL`);
+    const { rows } = await pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM ${CONNECTED} WHERE ig_user_id IS NULL`);
     let filled = 0;
     for (const account of rows) {
       const me = await checkToken(account);
@@ -85,7 +87,7 @@ export function createAutomationDb(pool, { checkToken } = {}) {
         `SELECT e.*, row_to_json(r) AS rule, row_to_json(a) AS account
            FROM automation_events e
            JOIN automation_rules r ON r.id = e.rule_id
-           JOIN (SELECT ${ACCOUNT_COLUMNS} FROM instagram_accounts) a ON a.id = e.account_id
+           JOIN (SELECT ${ACCOUNT_COLUMNS} FROM ${CONNECTED}) a ON a.id = e.account_id
           WHERE e.status = 'queued' AND e.retry_at <= $1
           ORDER BY e.retry_at LIMIT 50`,
         [new Date(now)]

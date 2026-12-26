@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractPolicyEvents, findIgUserId, policyStatus, processPolicyPayload } from '../services/policyEvents.js';
-import { subscribePageWebhooks } from '../services/facebookApi.js';
+import { PAGE_WEBHOOK_FIELDS, subscribePageWebhooks } from '../services/facebookApi.js';
 
 const T = 1766716000000;
 const item = (action, { id = 'PAGE', time = T, reason } = {}) => ({ recipient: { id }, timestamp: time, policy_enforcement: { action, ...(reason ? { reason } : {}) } });
@@ -42,6 +42,12 @@ describe('extractPolicyEvents', () => {
     expect(extractPolicyEvents({ ...page(item('block')), object: 'instagram' })).toEqual([]);
     expect(extractPolicyEvents({ object: 'page', entry: [null, { id: 'A', changes: [] }] })).toEqual([]);
     expect(extractPolicyEvents(null)).toEqual([]);
+  });
+
+  it('reads the dashboard Test button format, with a timestamp in seconds as text', () => {
+    const value = { recipient: { id: '23245' }, timestamp: '1527459824', policy_enforcement: { action: 'warning', reason: 'Warning reason message' } };
+    const payload = { object: 'page', entry: [{ id: '0', time: 1527459824, changes: [{ field: 'messaging_policy_enforcement', value }, { field: 'feed', value: {} }] }] };
+    expect(extractPolicyEvents(payload)).toEqual([{ sourceId: '23245', action: 'warning', reason: 'Warning reason message', eventTime: new Date(1527459824000), raw: value }]);
   });
 
   it('falls back to the entry time, in seconds or milliseconds', () => {
@@ -99,11 +105,12 @@ describe('subscribePageWebhooks', () => {
   let fields;
   let posts;
 
-  function fakeGraph({ tokenApp = 'APP', getError = false, postError = false, drop = [] } = {}) {
+  function fakeGraph({ tokenApp = 'APP', getError = false, postError = false, refuse = null, drop = [] } = {}) {
     vi.stubGlobal('fetch', async (url, init) => {
       if (String(url).includes('debug_token')) return json({ data: { app_id: tokenApp } });
       if (init?.method === 'POST') {
         posts.push(new URLSearchParams(init.body).get('subscribed_fields'));
+        if (refuse && posts.at(-1).split(',').includes(refuse)) return json({ error: { code: 200, message: `no ${refuse}` } }, 403);
         if (postError) return json({ error: { code: 200, message: 'needs pages_messaging' } }, 403);
         fields = posts.at(-1).split(',').filter((f) => !drop.includes(f));
         return json({ success: true });
@@ -119,12 +126,12 @@ describe('subscribePageWebhooks', () => {
   it('keeps the fields this app already had', async () => {
     fields = ['feed', 'messages'];
     fakeGraph();
-    expect((await subscribePageWebhooks(target)).data.subscribed_fields).toEqual(['feed', 'messages', 'messaging_policy_enforcement']);
-    expect(posts).toEqual(['feed,messages,messaging_policy_enforcement']);
+    expect((await subscribePageWebhooks(target)).data.subscribed_fields).toEqual(['feed', 'messages', 'messaging_policy_enforcement', 'business_integrity']);
+    expect(posts).toEqual(['feed,messages,messaging_policy_enforcement,business_integrity']);
   });
 
   it('sends nothing when already subscribed', async () => {
-    fields = ['messaging_policy_enforcement'];
+    fields = [...PAGE_WEBHOOK_FIELDS];
     fakeGraph();
     expect((await subscribePageWebhooks(target)).error).toBeUndefined();
     expect(posts).toEqual([]);
@@ -141,7 +148,15 @@ describe('subscribePageWebhooks', () => {
   it('reports a refused or incomplete subscription', async () => {
     fakeGraph({ postError: true });
     expect((await subscribePageWebhooks(target)).error.message).toContain('pages_messaging');
-    fakeGraph({ drop: ['messaging_policy_enforcement'] });
+    fakeGraph({ drop: PAGE_WEBHOOK_FIELDS });
     expect((await subscribePageWebhooks(target)).error.code).toBe(502);
+  });
+
+  it('turns on the other fields when Meta refuses one, and says which', async () => {
+    fields = ['messages'];
+    fakeGraph({ refuse: 'business_integrity' });
+    const { data } = await subscribePageWebhooks(target);
+    expect(data.subscribed_fields).toEqual(['messages', 'messaging_policy_enforcement', 'feed']);
+    expect(data.missing).toEqual([{ field: 'business_integrity', error: 'no business_integrity' }]);
   });
 });

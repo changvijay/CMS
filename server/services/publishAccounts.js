@@ -122,9 +122,10 @@ export async function listAccounts(platform, userId) {
 export async function loadCredentials(platform, userId, accountId) {
   const row = (await loadRows(platform, userId)).find((r) => String(r.id) === String(accountId));
   if (!row) throw Object.assign(new Error(`That ${platform} account is no longer connected.`), { code: 404 });
+  if (row.deauthorized_at) throw Object.assign(new Error(`Access to this ${platform} account was removed. Connect it again.`), { code: 401 });
 
   if (platform === 'instagram') {
-    const { rows } = await pool.query('SELECT * FROM facebook_pages WHERE user_id = $1 AND ig_user_id IS NOT NULL AND ig_user_id = $2 LIMIT 1', [userId, row.ig_user_id || row.page_id]);
+    const { rows } = await pool.query('SELECT * FROM facebook_pages WHERE user_id = $1 AND ig_user_id IS NOT NULL AND ig_user_id = $2 AND deauthorized_at IS NULL LIMIT 1', [userId, row.ig_user_id || row.page_id]);
     return { account: row, fbPage: rows[0] || null };
   }
   if (platform === 'facebook') return { page: row };
