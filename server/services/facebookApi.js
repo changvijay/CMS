@@ -232,3 +232,40 @@ export async function pagesFromPastedToken(rawToken) {
   const pageInfo = await tokenInfo(pages[0].access_token);
   return { kind: 'user', pages, expiresAt: pageInfo.expiresAt, scopes: info.scopes, appId: info.appId, exchanged };
 }
+
+export const PAGE_WEBHOOK_FIELDS = ['messaging_policy_enforcement'];
+
+/** The webhook fields this app already receives for a Page. */
+async function subscribedFields(page) {
+  const r = await fbGet(`${page.page_id}/subscribed_apps`, page.access_token);
+  if (r.error) return r;
+  const { appId } = facebookConfig();
+  const app = (r.data.data || []).find((a) => String(a.id) === String(appId));
+  return { data: app?.subscribed_fields || [] };
+}
+
+/**
+ * Turns on the Page's policy webhooks and keeps every field it already had. Meta doesn't document whether a new
+ * subscription replaces the old fields, so all of them are sent, and the result is read back to check.
+ * `page` is { page_id, access_token }. Returns { data: { subscribed_fields } } or { error }; never throws.
+ */
+export async function subscribePageWebhooks(page) {
+  const { appId } = facebookConfig();
+  if (!appId) return { error: { code: 500, message: 'Facebook is not set up on the server yet (FACEBOOK_APP_ID).' } };
+  const { appId: tokenApp } = await tokenInfo(page.access_token);
+  if (tokenApp && tokenApp !== String(appId)) {
+    return { error: { code: 409, message: 'This Page was added with a token from another Meta app, so its events cannot reach this server. Use Connect Facebook instead.' } };
+  }
+  const before = await subscribedFields(page);
+  if (before.error) return before; // without the current fields, subscribing could drop some
+  const wanted = [...new Set([...before.data, ...PAGE_WEBHOOK_FIELDS])];
+  if (wanted.length > before.data.length) {
+    const saved = await fbPost(`${page.page_id}/subscribed_apps`, page.access_token, { subscribed_fields: wanted.join(',') });
+    if (saved.error) return saved;
+  }
+  const after = await subscribedFields(page);
+  if (after.error) return after;
+  const missing = wanted.filter((f) => !after.data.includes(f));
+  if (missing.length) return { error: { code: 502, message: `Facebook did not turn on: ${missing.join(', ')}` } };
+  return { data: { subscribed_fields: after.data } };
+}

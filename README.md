@@ -81,6 +81,20 @@ Dry-run records the message that *would* be sent (see the Activity log) and send
 
 To receive real webhooks on your laptop, expose it with a tunnel (`cloudflared tunnel --url http://localhost:5001`) and use a separate Meta test app, since one app has a single callback URL.
 
+### Messenger policy events (API only)
+
+Meta reports a `warning`, `block` or `unblock` of a Facebook Page's messaging to `POST /api/webhooks/facebook`. Each event is saved in `account_policy_events` and matched to `instagram_accounts` by Instagram user id, through the linked Facebook Page. These events do not cover removed content, recommendations, under-18 availability or monetization.
+
+1. In **Meta for Developers → your app → Webhooks → Page**, set the callback URL to `https://<your-server>/api/webhooks/facebook`, the verify token to `WEBHOOK_VERIFY_TOKEN`, and subscribe to `messaging_policy_enforcement`. `FACEBOOK_APP_SECRET` must be set on the server.
+2. New Pages are subscribed when they are connected. For Pages connected earlier, call `POST /api/facebook-pages/:id/subscribe`.
+3. Read the result with `GET /api/instagram/policy-events?accountId=<id>`: `status` is `ok`, `warning` or `blocked`.
+
+Test it locally (this writes a row to whichever database your `.env` points at):
+
+```bash
+npm run webhook:simulate -- --account <Facebook Page id> --type policy --action block --reason "Test"
+```
+
 ### Google Cloud Run
 
 The webhook handler replies *before* answering Meta, because Cloud Run throttles CPU after a response. The built-in cron jobs (nightly sync, stories every 6 hours) also need the process to stay alive, so deploy with:

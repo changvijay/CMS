@@ -587,3 +587,19 @@ CREATE TABLE IF NOT EXISTS api_keys (
     revoked_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys (user_id);
+
+-- Messenger policy events from Meta (warning / block / unblock), received at /api/webhooks/facebook.
+-- source_id is the id Meta sent (normally a Facebook Page id); ig_user_id is the Instagram account it was matched to.
+-- No foreign keys: several users can connect the same account, and events for unknown Pages are kept too.
+CREATE TABLE IF NOT EXISTS account_policy_events (
+    id BIGSERIAL PRIMARY KEY,
+    source_id VARCHAR(100) NOT NULL,
+    ig_user_id VARCHAR(100),
+    action VARCHAR(30) NOT NULL,
+    reason TEXT,
+    event_time TIMESTAMPTZ NOT NULL,
+    raw_payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (source_id, event_time, action)          -- Meta retries deliveries
+);
+CREATE INDEX IF NOT EXISTS idx_account_policy_events_ig ON account_policy_events (ig_user_id, event_time DESC);

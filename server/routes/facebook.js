@@ -1,7 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { pool, isDbReady } from '../db.js';
-import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken } from '../services/facebookApi.js';
+import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken, subscribePageWebhooks } from '../services/facebookApi.js';
 import { flowLogger, mask, newFlowId, requestInfo } from '../utils/oauthLog.js';
 import { resolveRedirectUri, safeReturnPath, withParams } from '../utils/oauth.js';
 
@@ -29,6 +29,16 @@ export async function savePages(userId, pages, scope, { log = null, keepMissing 
       log?.step('callback.db_link_instagram', { ig_user_id: p.ig_user_id, instagramRowsUpdated: linked.rowCount });
     }
   }
+}
+
+/** Turns on policy webhooks for Pages just saved. A failure is logged and reported, but never undoes the connection. */
+async function subscribePages(pages, log = null) {
+  return Promise.all(pages.map(async (p) => {
+    const { error } = await subscribePageWebhooks(p);
+    log?.step('callback.policy_webhook', { page_id: p.page_id, subscribed: !error, error: error || null });
+    if (error) console.warn(`Policy webhook not turned on for Page ${p.page_id}: ${error.message}`);
+    return { page_id: p.page_id, subscribed: !error, error: error?.message ?? null };
+  }));
 }
 
 export function createFacebookRouter(authenticateToken, jwtSecret) {
@@ -91,6 +101,7 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
       if (!pages.length) return finish({ facebook: 'error', message: 'This Facebook login does not manage any Page, or no Page was ticked when connecting.' });
 
       await savePages(payload.uid, pages, facebookConfig().scopes.join(','), { log });
+      await subscribePages(pages, log);
       return finish({ facebook: 'connected', name: pages.map((p) => p.name).join(', ') });
     } catch (err) {
       console.error('Facebook callback failed:', err.message);
@@ -117,17 +128,35 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
     try {
       const result = await pagesFromPastedToken(req.body?.token);
       await savePages(req.user.userId, result.pages, result.scopes ? result.scopes.join(',') : null, { keepMissing: true });
+      const webhooks = await subscribePages(result.pages);
       return res.status(201).json({
         kind: result.kind,
         pages: result.pages.map((p) => ({ page_id: p.page_id, name: p.name, ig_user_id: p.ig_user_id })),
         expires_at: result.expiresAt,
         made_long_lived: result.exchanged,
+        policy_webhooks: webhooks,
         other_app: Boolean(result.appId && facebookConfig().appId && result.appId !== String(facebookConfig().appId)),
       });
     } catch (err) {
       if (err.status === 400) return res.status(400).json({ error: err.message });
       console.error('Saving a pasted Facebook token failed:', err.message);
       return res.status(502).json({ error: `Facebook could not be reached: ${err.message}` });
+    }
+  });
+
+  // Turns on policy webhooks for a Page connected earlier, or again after Meta switched them off.
+  router.post('/facebook-pages/:id/subscribe', authenticateToken, async (req, res) => {
+    if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
+    if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ error: 'Page not found.' });
+    try {
+      const { rows } = await pool.query('SELECT page_id, page_access_token AS access_token FROM facebook_pages WHERE id = $1 AND user_id = $2', [req.params.id, req.user.userId]);
+      if (!rows[0]) return res.status(404).json({ error: 'Page not found.' });
+      const result = await subscribePageWebhooks(rows[0]);
+      if (result.error) return res.status(result.error.code === 409 ? 409 : 502).json({ error_details: result.error });
+      return res.json({ success: true, ...result.data });
+    } catch (err) {
+      console.error('Subscribing a Facebook Page failed:', err.message);
+      return res.status(500).json({ error: 'Failed to turn on policy events for this Page.' });
     }
   });
 

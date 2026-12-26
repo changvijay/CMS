@@ -4,17 +4,18 @@ import { processPayload } from '../services/automationEngine.js';
 import { createAutomationDb } from '../services/automationDb.js';
 import { sender, checkToken } from '../services/instagramMessaging.js';
 import { verifySignature } from '../services/webhookEvents.js';
+import { processPolicyPayload } from '../services/policyEvents.js';
 
 /**
  * Public endpoint Instagram calls. It is protected by Meta's request signature, not by a login.
  * Replies are sent BEFORE answering 200: on Cloud Run the CPU is throttled once a response is sent,
  * so background work could stall. Duplicates from Meta's retries are absorbed by the event table.
  */
-export function createWebhooksRouter({ env = process.env, processor = processPayload, dbFactory = () => createAutomationDb(pool, { checkToken }), isReady = isDbReady } = {}) {
+export function createWebhooksRouter({ env = process.env, processor = processPayload, dbFactory = () => createAutomationDb(pool, { checkToken }), isReady = isDbReady, policyProcessor = (payload) => processPolicyPayload(payload, { pool }) } = {}) {
   const router = express.Router();
 
   // One-time handshake when the webhook is saved in the Meta dashboard
-  router.get('/webhooks/instagram', (req, res) => {
+  router.get(['/webhooks/instagram', '/webhooks/facebook'], (req, res) => {
     const expected = env.WEBHOOK_VERIFY_TOKEN;
     if (expected && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === expected) {
       return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
@@ -45,6 +46,30 @@ export function createWebhooksRouter({ env = process.env, processor = processPay
     } catch (error) {
       console.error('Webhook processing error:', error);
       return res.sendStatus(500); // lets Meta retry; the event table prevents double replies
+    }
+  });
+
+  // Facebook Page events. Only Messenger policy events (warning / block / unblock) are stored; the rest is ignored.
+  router.post('/webhooks/facebook', async (req, res) => {
+    const secrets = [env.FACEBOOK_APP_SECRET, env.META_APP_SECRET].map((s) => String(s ?? '').trim()).filter(Boolean);
+    if (!secrets.length) {
+      console.error('Facebook webhook received but FACEBOOK_APP_SECRET is not set; refusing to process unsigned events.');
+      return res.status(503).json({ error: 'FACEBOOK_APP_SECRET is not configured.' });
+    }
+    const signature = req.get('x-hub-signature-256');
+    if (!secrets.some((secret) => verifySignature(req.rawBody, signature, secret))) {
+      console.error('Facebook webhook rejected: signature does not match FACEBOOK_APP_SECRET or META_APP_SECRET.');
+      return res.sendStatus(403);
+    }
+    if (!isReady()) return res.sendStatus(503); // Meta will retry later
+
+    try {
+      const results = await policyProcessor(req.body);
+      if (results.length) console.log('Facebook policy webhook:', results.map((r) => `${r.action}:${r.saved ? 'saved' : 'duplicate'}${r.matched ? '' : '[no_instagram_match]'}`).join(', '));
+      return res.sendStatus(200);
+    } catch (error) {
+      console.error('Facebook webhook processing error:', error);
+      return res.sendStatus(500); // lets Meta retry; the unique key prevents double rows
     }
   });
 

@@ -9,6 +9,7 @@ import { loadPrevious, wantsLive } from './history.js';
 import { addDays, daysBetween, resolveRange } from '../utils/dates.js';
 import { loadFacebookDaily } from '../services/facebookInsights.js';
 import { getFacebookPagesByUserId } from './facebookInsights.js';
+import { loadPolicyEvents } from '../services/policyEvents.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -248,6 +249,21 @@ export function createInsightsRouter(authenticateToken) {
       return res.json({ account_id: account.id, profile: json });
     } catch (error) {
       return res.status(502).json({ error_details: { code: 502, message: `Failed to reach the Instagram API: ${error.message}` } });
+    }
+  });
+
+  // Messenger policy events (warning / block / unblock) Meta sent for this account, and the status they add up to
+  router.get('/instagram/policy-events', authenticateToken, async (req, res) => {
+    if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
+    const accountId = String(req.query.accountId || '');
+    if (!/^\d+$/.test(accountId)) return res.status(400).json({ error: 'accountId is required.' });
+    try {
+      const { rows } = await pool.query('SELECT id, user_id, page_id, ig_user_id FROM instagram_accounts WHERE id = $1 AND user_id = $2', [accountId, req.user.userId]);
+      if (!rows[0]) return res.status(404).json({ error: 'Choose one of your connected Instagram accounts.' });
+      return res.json({ account_id: rows[0].id, ...(await loadPolicyEvents(pool, rows[0])) });
+    } catch (error) {
+      console.error('Policy events error:', error.message);
+      return res.status(500).json({ error: 'Failed to load policy events.' });
     }
   });
 
