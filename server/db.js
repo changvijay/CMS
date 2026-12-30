@@ -40,7 +40,6 @@ const poolConfig = process.env.DATABASE_URL
   };
 
 let isDbConnected = false;
-let dbLastError = null;
 
 // Opening a connection takes about half a second, so idle ones stay open for 5 minutes instead of pg's 10 seconds.
 export const pool = new Pool({ ...poolConfig, idleTimeoutMillis: 5 * 60 * 1000, keepAlive: true });
@@ -50,7 +49,6 @@ export const pool = new Pool({ ...poolConfig, idleTimeoutMillis: 5 * 60 * 1000, 
 pool.on('error', (err) => {
   console.warn('⚠️ Unexpected error on PostgreSQL pool connection:', err.message);
   isDbConnected = false;
-  dbLastError = err.message;
   scheduleReconnect();
 });
 
@@ -78,7 +76,6 @@ export async function initDb() {
     client = await pool.connect();
     console.log('✅ Connected to PostgreSQL database successfully!');
     isDbConnected = true;
-    dbLastError = null;
 
     // Run schema.sql script to ensure tables exist
     const schemaPath = path.join(__dirname, 'schema.sql');
@@ -97,24 +94,8 @@ export async function initDb() {
       '\n👉 Note: Operating in fallback mode.'
     );
     isDbConnected = false;
-    dbLastError = err.message;
     scheduleReconnect(); // a boot-time timeout must not leave the server disconnected until the next deploy
   }
-}
-
-export function getDbStatus() {
-  return {
-    connected: isDbConnected,
-    mode: isDbConnected ? 'PostgreSQL' : 'Disconnected / Memory Mode',
-    error: isDbConnected ? null : dbLastError,
-    config: {
-      host: process.env.PGHOST || 'localhost',
-      port: process.env.PGPORT || '5432',
-      database: process.env.PGDATABASE || 'cms_db',
-      has_user: Boolean(process.env.PGUSER),
-      has_password: Boolean(process.env.PGPASSWORD),
-    },
-  };
 }
 
 // Database helper methods

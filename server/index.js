@@ -45,7 +45,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   initDb,
-  getDbStatus,
   isDbReady,
   findUserByUsernameOrEmail,
   findUserById,
@@ -218,18 +217,6 @@ async function getAccountForUser(userId, accountId) {
   }
   return accounts[0];
 }
-
-app.get('/api/health', (req, res) => {
-  const status = getDbStatus();
-  const host = req.get('host');
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    database: status,
-    swagger: `${protocol}://${host}/api-docs`,
-  });
-});
 
 // Throttles password guessing: per address+name, and per name alone (the forwarded address can be spoofed).
 const loginByClient = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });

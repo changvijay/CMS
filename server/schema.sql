@@ -948,6 +948,7 @@ CREATE TABLE IF NOT EXISTS script_sync_ids (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, kind, client_key)
 );
+ALTER TABLE script_sync_ids ADD COLUMN IF NOT EXISTS progress INT NOT NULL DEFAULT 0;
 
 CREATE OR REPLACE FUNCTION script_note_change(p_user BIGINT, p_kind TEXT, p_id BIGINT, p_deleted BOOLEAN) RETURNS VOID AS $$
 DECLARE n BIGINT;

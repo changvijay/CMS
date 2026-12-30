@@ -178,6 +178,13 @@ describe('ScriptVault sync', () => {
     expect((await one('SELECT COUNT(*)::int AS n FROM script_changes WHERE user_id = 1')).n).toBe(0);
   });
 
+  it('recognises a script it already has during a first upload, and only then', async () => {
+    const id = String((await createScript(ME, { title: 'A', notes: 'n' })).script.id);
+    const r = await sync(0, [script('a', { title: 'A', notes: 'n' }, { match: true }), script('b', { title: 'A', notes: 'n' })]);
+    expect(r.ids.find((i) => i.key === 'a').id).toBe(id);
+    expect(r.items.script).toHaveLength(2);
+  });
+
   it('refuses a request it cannot read', async () => {
     await expect(sync(-1)).rejects.toMatchObject({ status: 400 });
     await expect(sync(0, [{ kind: 'users', key: 'x' }])).rejects.toMatchObject({ status: 400 });

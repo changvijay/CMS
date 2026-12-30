@@ -154,6 +154,10 @@ async function pushChanges(db, userId, { cursor, device, changes }) {
       if (!existing) {
         const { errors, value: v } = validateScript(data);
         if (errors.length) return reject(c, errors);
+        // The first upload of a phone's old library: a script the CMS already has word for word is the same script.
+        const { rows: same } = c.match !== true ? { rows: [] } : await db.query(
+          `SELECT s.id::text AS id FROM scripts s WHERE s.user_id = $1 AND s.${VISIBLE} AND s.title = $2 AND s.notes = $3 AND s.reference = $4 ORDER BY s.id LIMIT 1`, [userId, v.title, v.notes, v.reference]);
+        if (same.length) { echo.script.add(same[0].id); return remember('script', c.key, same[0].id); }
         const newId = String(await insertScript(db, userId, v));
         // When it was really written, so an old finished script doesn't come back as new.
         await db.query('UPDATE scripts SET created_at = COALESCE($3, created_at), modified_at = COALESCE($4, modified_at) WHERE id = $1 AND user_id = $2', [newId, userId, pastDate(c.data?.created_at), modified]);
