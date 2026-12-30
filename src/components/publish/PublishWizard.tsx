@@ -83,8 +83,9 @@ function RecentPosts({ token }: { token: string }) {
   return (
     <details className="viz-panel pf-recent">
       <summary>Your posts and drafts ({posts.length})</summary>
+      <p className="pf-hint">The last 30 published posts are kept here. Older ones leave this list but stay on your social accounts.</p>
       <ul>
-        {posts.slice(0, 15).map((p) => (
+        {posts.map((p) => (
           <li key={p.id}>
             <Link to={`/publish/${p.id}`}>{p.title || 'Untitled'}</Link>
             <span className="pf-recent-icons">{p.targets.map((t, i) => <PlatformIcon key={i} platform={t.platform} size={14} />)}</span>

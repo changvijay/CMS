@@ -8,11 +8,10 @@ import {
   saveNiche, saveProvider, testProvider, updateAiSettings, type AiSettings, type Niche, type ProviderKey, type ScriptCategory,
 } from '../../services/scriptsApi';
 import { errorMessage } from '../../utils/errors';
-import { useLive } from '../workspace/useLive';
 import { Modal } from '../workspace/ui';
 import ImportPanel from './ImportPanel';
 import { EmptyState, SkeletonRows } from './shared';
-import { KEY, confirmDialog, refreshScripts, toast, useAiSettings, useCategories } from './util';
+import { confirmDialog, refreshScripts, toast, useAiSettings, useCategories, useScriptsData } from './util';
 
 const SECTIONS = [
   { id: 'ai', label: 'AI providers', icon: Robot },
@@ -278,7 +277,7 @@ function ProviderModal({ token, settings, provider, onClose }: { token: string; 
 // ------------------------------------------------------------------ niches
 function Niches({ token }: { token: string }) {
   const ai = useAiSettings(token);
-  const state = useLive(() => listNiches(token), `${KEY}niches`);
+  const state = useScriptsData(() => listNiches(token), 'niches');
   const [editing, setEditing] = useState<Niche | 'new' | null>(null);
 
   const act = async (fn: () => Promise<unknown>, done: string) => {

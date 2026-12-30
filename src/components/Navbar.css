@@ -250,6 +250,39 @@
   color: #b42318;
 }
 
+/* The owner's full row needs about 1440px. On smaller laptops the icons go first, then the name beside the logo. */
+@media (min-width: 861px) and (max-width: 1450px) {
+  .platform-tab svg {
+    display: none;
+  }
+
+  .platform-tab {
+    padding: 8px 10px;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1170px) {
+  .brand-title {
+    display: none;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1040px) {
+  .platform-nav-tabs {
+    gap: 0;
+  }
+
+  .platform-tab {
+    padding: 8px 7px;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 900px) {
+  .platform-tab {
+    padding: 8px 5px;
+  }
+}
+
 @media (max-width: 980px) {
   .user-menu-name {
     display: none;

@@ -49,6 +49,9 @@ export async function objectInfo(key) {
 /** A readable stream of the object, for uploading to LinkedIn and YouTube. */
 export const readStream = (key) => bucket().file(key).createReadStream();
 
+/** Deletes an object for good. One that is already gone counts as deleted. */
+export const deleteObject = (key) => bucket().file(key).delete({ ignoreNotFound: true });
+
 export async function readBuffer(key) {
   const [buf] = await bucket().file(key).download();
   return buf;

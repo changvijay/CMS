@@ -3,14 +3,24 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   // Extra hostnames the dev server answers to, e.g. an https tunnel for testing Instagram/Facebook login locally.
   const env = loadEnv(mode, process.cwd(), '')
   const allowedHosts = (env.DEV_ALLOWED_HOSTS || '.trycloudflare.com').split(',').map((h) => h.trim()).filter(Boolean)
 
+  // The number of this build: in every HTML page, and in dist/version.json for the server (src/services/appVersion.ts).
+  const build = command === 'build' ? String(Date.now()) : `dev-${Date.now()}`
+
   return {
   plugins: [
     react(),
+    {
+      name: 'app-build',
+      transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'app-build', content: build }, injectTo: 'head-prepend' as const }],
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build }) })
+      },
+    },
     // Dev only: serve the landing page at /, the manual at /manual/, the privacy policy at /privacy/ and support at /support/, as Express does in production.
     {
       name: 'static-page-folders',

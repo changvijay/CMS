@@ -4,20 +4,23 @@ import {
   ArrowRight, CheckCircle, Circle, ClockCountdown, Folder, Lightning, ListChecks, NotePencil, Plus, Sparkle, Target, Warning,
 } from '@phosphor-icons/react';
 import type { User } from '../../services/api';
-import { createScript, getDashboard, incrementGoal, updateScript, type Dashboard as DashboardData, type Script, type ScriptCategory, type ScriptFolder } from '../../services/scriptsApi';
+import { createScript, getCalendar, getDashboard, incrementGoal, localToday, updateScript, type AiSettings, type Dashboard as DashboardData, type Script, type ScriptFolder } from '../../services/scriptsApi';
 import { errorMessage } from '../../utils/errors';
-import { useLive } from '../workspace/useLive';
 import FolderProgress from './FolderProgress';
 import MonthCalendar from './MonthCalendar';
-import { CategoryChips, DeadlineChip, GoalBar, ProgressRing, SkeletonRows, StatusSelect } from './shared';
-import { KEY, greeting, refreshScripts, timeAgo, toast, useAiSettings, useCategories, useFolders } from './util';
+import { DeadlineChip, GoalBar, ProgressRing, SkeletonRows, StatusSelect } from './shared';
+import { useCalendar } from './useCalendar';
+import { greeting, refreshScripts, toast, useAiSettings, useFolders, useScriptsData } from './util';
 
 const pct = (part: number, total: number) => (total ? Math.round((part / total) * 100) : 0);
 
 export default function Dashboard({ token, user }: { token: string; user: User | null }) {
-  const state = useLive(() => getDashboard(token), `${KEY}dashboard`);
-  const cats = useCategories(token);
-  const categories = cats.data?.categories ?? [];
+  // Everything the page shows is asked for here, at the same moment, so it is one request.
+  const state = useScriptsData(() => getDashboard(token), `dashboard:${localToday()}`);
+  const calendar = useCalendar('week');
+  const { from, to } = calendar;
+  const planned = useScriptsData(() => getCalendar(token, from, to), `calendar:${from}:${to}`);
+  const ai = useAiSettings(token);
   const foldersState = useFolders(token);
   const folders = foldersState.data?.folders ?? [];
 
@@ -47,7 +50,7 @@ export default function Dashboard({ token, user }: { token: string; user: User |
 
       {d && (
         <>
-          <Setup token={token} d={d} />
+          <Setup ai={ai.data} d={d} />
           {(d.counts.scripts_overdue > 0 || d.counts.todos_overdue > 0) && (
             <div className="sv-banner warn" role="status">
               <Warning size={18} weight="fill" aria-hidden="true" />
@@ -76,9 +79,9 @@ export default function Dashboard({ token, user }: { token: string; user: User |
           <FolderProgress data={foldersState.data} loading={foldersState.loading} />
 
           <div className="sv-dash-grid">
-            <MonthCalendar token={token} categories={categories} />
+            <MonthCalendar calendar={calendar} state={planned} />
             <div className="sv-stack">
-              <UpNext d={d} categories={categories} folders={folders} onStatus={(s, status) => act(() => updateScript(token, s.id, { status }), status === 'completed' ? `“${s.title}” marked completed` : undefined)} />
+              <UpNext d={d} folders={folders} onStatus={(s, status) => act(() => updateScript(token, s.id, { status }), status === 'completed' ? `“${s.title}” marked completed` : undefined)} />
               <section className="sv-card">
                 <div className="sv-card-head">
                   <h2 className="title-2"><Target size={20} weight="duotone" aria-hidden="true" /> Goals</h2>
@@ -165,12 +168,11 @@ function QuickCapture({ token }: { token: string }) {
 }
 
 /** A short checklist until the workspace is set up, then it disappears. */
-function Setup({ token, d }: { token: string; d: DashboardData }) {
-  const ai = useAiSettings(token);
-  if (!ai.data) return null;
+function Setup({ ai, d }: { ai: AiSettings | null; d: DashboardData }) {
+  if (!ai) return null;
   const steps = [
     { done: d.counts.scripts_total > 0, label: 'Write or capture your first script', to: '/scripts/library/new' },
-    { done: Boolean(ai.data.active_provider), label: 'Connect an AI provider with your own key', to: '/scripts/settings?section=ai' },
+    { done: Boolean(ai.active_provider), label: 'Connect an AI provider with your own key', to: '/scripts/settings?section=ai' },
     { done: d.counts.niches_total > 0, label: 'Describe your niche and audience language', to: '/scripts/settings?section=niches' },
   ];
   const left = steps.filter((s) => !s.done).length;
@@ -193,7 +195,7 @@ function Setup({ token, d }: { token: string; d: DashboardData }) {
   );
 }
 
-function UpNext({ d, categories, folders, onStatus }: { d: DashboardData; categories: ScriptCategory[]; folders: ScriptFolder[]; onStatus: (s: Script, status: Script['status']) => void }) {
+function UpNext({ d, folders, onStatus }: { d: DashboardData; folders: ScriptFolder[]; onStatus: (s: Pick<Script, 'id' | 'title'>, status: Script['status']) => void }) {
   const [tab, setTab] = useState<'due' | 'recent'>(d.due_this_week.length ? 'due' : 'recent');
   const list = tab === 'due' ? d.due_this_week : d.recent;
   return (
@@ -215,8 +217,7 @@ function UpNext({ d, categories, folders, onStatus }: { d: DashboardData; catego
                 <span className="title-4 sv-ellipsis">{s.title}</span>
                 <span className="sv-meta">
                   {(() => { const f = folders.find((x) => x.id === s.folder_id); return f ? <span className="sv-folder-tag caption-4" style={{ ['--folder' as string]: f.color }}><Folder size={14} weight="fill" aria-hidden="true" />{f.name}</span> : null; })()}
-                  {s.deadline ? <DeadlineChip date={s.deadline} done={s.status === 'completed'} /> : <span className="caption-5 sv-soft">Edited {timeAgo(s.modified_at)}</span>}
-                  <CategoryChips ids={s.category_ids} categories={categories} max={2} />
+                  {s.deadline ? <DeadlineChip date={s.deadline} done={s.status === 'completed'} /> : <span className="caption-5 sv-soft">No deadline</span>}
                 </span>
               </Link>
               <StatusSelect value={s.status} onChange={(st) => onStatus(s, st)} label={`Status of ${s.title}`} />

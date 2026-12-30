@@ -1,6 +1,7 @@
 import type { MetricDelta } from '../../services/api';
 import { formatCompact } from './viz';
 import { InfoTip } from '../workspace/InfoTip';
+import { useShowChanges } from '../workspace/showChanges';
 
 interface KpiCardProps {
   label: string;
@@ -31,6 +32,7 @@ export function Sparkline({ values, color = 'var(--series-1)' }: { values: numbe
 }
 
 export function KpiCard({ label, value, delta, lowerIsBetter, series, help, display }: KpiCardProps) {
+  const showChanges = useShowChanges();
   const pct = delta?.change_pct ?? null;
   const up = pct !== null && pct > 0;
   const flat = pct === 0;
@@ -38,7 +40,7 @@ export function KpiCard({ label, value, delta, lowerIsBetter, series, help, disp
   const cls = pct === null || flat ? 'delta-neutral' : good ? 'delta-good' : 'delta-bad';
   const arrow = pct === null ? '' : flat ? '■' : up ? '▲' : '▼';
   const text = pct === null ? 'no prior data' : `${up ? '+' : ''}${pct}%`;
-  const title = delta ? `Previous period: ${delta.previous.toLocaleString()}` : undefined;
+  const title = showChanges && delta ? `Previous period: ${delta.previous.toLocaleString()}` : undefined;
 
   return (
     <div className="kpi-card" title={title}>
@@ -47,11 +49,13 @@ export function KpiCard({ label, value, delta, lowerIsBetter, series, help, disp
         <span className="kpi-value">{display ?? formatCompact(value)}</span>
         <Sparkline values={series} />
       </div>
-      <span className={`kpi-delta ${cls}`}>
-        {arrow && <span aria-hidden="true">{arrow} </span>}
-        {text}
-        {pct !== null && <span className="kpi-delta-sub"> vs prev period{lowerIsBetter ? (good ? ' (improving)' : '') : ''}</span>}
-      </span>
+      {showChanges && (
+        <span className={`kpi-delta ${cls}`}>
+          {arrow && <span aria-hidden="true">{arrow} </span>}
+          {text}
+          {pct !== null && <span className="kpi-delta-sub"> vs prev period{lowerIsBetter ? (good ? ' (improving)' : '') : ''}</span>}
+        </span>
+      )}
     </div>
   );
 }

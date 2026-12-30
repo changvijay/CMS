@@ -1,5 +1,6 @@
 import { sendJson } from './api';
 import { apiFetch } from './client';
+import { saveResponse } from '../utils/download';
 
 /** Client for the Scripts workspace (server/routes/scripts.js). */
 
@@ -20,6 +21,9 @@ export interface Script {
   created_at: string;
   modified_at: string;
 }
+
+/** A script in a list: only what the row shows. Everything else comes with getScript. */
+export type ScriptRow = Pick<Script, 'id' | 'title' | 'status' | 'deadline' | 'folder_id'>;
 
 export type ScriptInput = Partial<Pick<Script, 'title' | 'notes' | 'reference' | 'status' | 'deadline' | 'goal_id' | 'folder_id' | 'category_ids'>>;
 
@@ -46,11 +50,17 @@ export interface FolderList {
 }
 
 export interface ScriptPage {
-  scripts: Script[];
+  scripts: ScriptRow[];
   total: number;
   page: number;
   pages: number;
   pageSize: number;
+}
+
+export interface ScriptBoard {
+  columns: Record<ScriptStatus, ScriptPage>;
+  /** Completed over a week ago: left out of every list except the archive. */
+  archived: number;
 }
 
 export interface ScriptCategory {
@@ -92,13 +102,13 @@ export interface Dashboard {
     scripts_not_started?: number; folders_total?: number; goals_total?: number; goals_done?: number;
   };
   goals: ScriptGoal[];
-  due_this_week: Script[];
-  recent: Script[];
+  due_this_week: ScriptRow[];
+  recent: ScriptRow[];
 }
 
 export interface CalendarData {
-  scripts: Omit<Script, 'notes'>[];
-  todos: ScriptTodo[];
+  scripts: ScriptRow[];
+  todos: Omit<ScriptTodo, 'created_at'>[];
 }
 
 export interface ProviderMeta {
@@ -181,10 +191,41 @@ const qs = (params: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : '';
 };
 
+interface Part { name: string; [arg: string]: string | number | undefined }
+interface Waiting { token: string; part: Part; resolve: (data: unknown) => void; reject: (err: Error) => void }
+const MAX_PARTS = 25; // the server's limit
+let waiting: Waiting[] = [];
+
+async function sendParts(group: Waiting[]) {
+  try {
+    const { parts } = await sendJson<{ parts: { data?: unknown; error?: string }[] }>(group[0].token, 'POST', 'scripts/open', { today: localToday(), parts: group.map((w) => w.part) });
+    group.forEach((w, i) => (parts[i].error ? w.reject(new Error(parts[i].error)) : w.resolve(parts[i].data)));
+  } catch (err) {
+    for (const w of group) w.reject(err as Error);
+  }
+}
+
+/** Reads one part of the workspace. Everything a page asks for at the same moment goes to the server as one request. */
+function loadPart<T>(token: string, part: Part): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    waiting.push({ token, part, resolve: resolve as (data: unknown) => void, reject });
+    if (waiting.length > 1) return;
+    setTimeout(() => {
+      const all = waiting;
+      waiting = [];
+      for (const t of new Set(all.map((w) => w.token))) {
+        const mine = all.filter((w) => w.token === t);
+        for (let i = 0; i < mine.length; i += MAX_PARTS) void sendParts(mine.slice(i, i + MAX_PARTS));
+      }
+    }, 0);
+  });
+}
+
 // Scripts
-export const listScripts = (token: string, f: { q?: string; status?: string; category?: string; folder?: string; page?: number; pageSize?: number }) =>
-  sendJson<ScriptPage>(token, 'GET', `scripts/items${qs(f)}`);
-export const getScript = async (token: string, id: string) => (await sendJson<{ script: Script }>(token, 'GET', `scripts/items/${id}`)).script;
+export const listScripts = (token: string, f: { q?: string; status?: string; category?: string; folder?: string; page?: number }) =>
+  loadPart<ScriptPage>(token, { name: 'items', ...f });
+export const getBoard = (token: string, f: { q?: string; category?: string; folder?: string }) => loadPart<ScriptBoard>(token, { name: 'board', ...f });
+export const getScript = (token: string, id: string) => loadPart<Script>(token, { name: 'script', id });
 export const createScript = async (token: string, input: ScriptInput) => (await sendJson<{ script: Script }>(token, 'POST', 'scripts/items', input)).script;
 export const updateScript = async (token: string, id: string, input: ScriptInput) => (await sendJson<{ script: Script }>(token, 'PATCH', `scripts/items/${id}`, input)).script;
 export const deleteScript = (token: string, id: string) => sendJson<void>(token, 'DELETE', `scripts/items/${id}`);
@@ -193,7 +234,7 @@ export const bulkMoveScripts = (token: string, ids: string[], folderId: string |
   sendJson<{ moved: number }>(token, 'POST', 'scripts/items/bulk-move', { ids, folder_id: folderId });
 
 // Folders
-export const listFolders = (token: string) => sendJson<FolderList>(token, 'GET', `scripts/folders${qs({ today: localToday() })}`);
+export const listFolders = (token: string) => loadPart<FolderList>(token, { name: 'folders' });
 export const getFolder = async (token: string, id: string) => (await sendJson<{ folder: ScriptFolder }>(token, 'GET', `scripts/folders/${id}`)).folder;
 export const saveFolder = async (token: string, input: { name: string; color: string; description: string }, id?: string) =>
   (await sendJson<{ folder: ScriptFolder }>(token, id ? 'PATCH' : 'POST', id ? `scripts/folders/${id}` : 'scripts/folders', input)).folder;
@@ -201,31 +242,31 @@ export const deleteFolder = (token: string, id: string, withScripts: boolean) =>
   sendJson<{ deleted_scripts: number }>(token, 'DELETE', `scripts/folders/${id}${withScripts ? '?scripts=delete' : ''}`);
 
 // Categories
-export const listCategories = (token: string) => sendJson<{ categories: ScriptCategory[]; colors: string[] }>(token, 'GET', 'scripts/categories');
+export const listCategories = (token: string) => loadPart<{ categories: ScriptCategory[]; colors: string[] }>(token, { name: 'categories' });
 export const saveCategory = (token: string, input: { name: string; color: string }, id?: string) =>
   sendJson<{ category: ScriptCategory }>(token, id ? 'PATCH' : 'POST', id ? `scripts/categories/${id}` : 'scripts/categories', input);
 export const deleteCategory = (token: string, id: string) => sendJson<void>(token, 'DELETE', `scripts/categories/${id}`);
 
 // Goals
-export const listGoals = async (token: string) => (await sendJson<{ goals: ScriptGoal[] }>(token, 'GET', 'scripts/goals')).goals;
+export const listGoals = (token: string) => loadPart<ScriptGoal[]>(token, { name: 'goals' });
 export const saveGoal = (token: string, input: GoalInput, id?: string) =>
   sendJson<{ goal: ScriptGoal }>(token, id ? 'PATCH' : 'POST', id ? `scripts/goals/${id}` : 'scripts/goals', input);
 export const incrementGoal = (token: string, id: string) => sendJson<{ goal: ScriptGoal }>(token, 'POST', `scripts/goals/${id}/increment`);
 export const deleteGoal = (token: string, id: string) => sendJson<void>(token, 'DELETE', `scripts/goals/${id}`);
 
 // To-dos
-export const listTodos = async (token: string) => (await sendJson<{ todos: ScriptTodo[] }>(token, 'GET', 'scripts/todos')).todos;
+export const listTodos = (token: string) => loadPart<ScriptTodo[]>(token, { name: 'todos' });
 export const saveTodo = (token: string, input: TodoInput, id?: string) =>
   sendJson<{ todo: ScriptTodo }>(token, id ? 'PATCH' : 'POST', id ? `scripts/todos/${id}` : 'scripts/todos', input);
 export const deleteTodo = (token: string, id: string) => sendJson<void>(token, 'DELETE', `scripts/todos/${id}`);
 export const clearDoneTodos = (token: string) => sendJson<{ deleted: number }>(token, 'POST', 'scripts/todos/clear-done');
 
 // Dashboard & calendar
-export const getDashboard = (token: string) => sendJson<Dashboard>(token, 'GET', `scripts/dashboard${qs({ today: localToday() })}`);
-export const getCalendar = (token: string, from: string, to: string) => sendJson<CalendarData>(token, 'GET', `scripts/calendar${qs({ from, to })}`);
+export const getDashboard = (token: string) => loadPart<Dashboard>(token, { name: 'dashboard' });
+export const getCalendar = (token: string, from: string, to: string) => loadPart<CalendarData>(token, { name: 'calendar', from, to });
 
 // AI
-export const getAiSettings = (token: string) => sendJson<AiSettings>(token, 'GET', 'scripts/ai/settings');
+export const getAiSettings = (token: string) => loadPart<AiSettings>(token, { name: 'ai' });
 export const updateAiSettings = (token: string, input: { active_provider?: ProviderKey; action_prefs?: ActionPrefs; active_niche_id?: string | null }) =>
   sendJson<AiSettings>(token, 'PUT', 'scripts/ai/settings', input);
 export const saveProvider = (token: string, key: ProviderKey, input: { api_key?: string; enabled: boolean; model: string }) =>
@@ -236,7 +277,7 @@ export const removeProvider = (token: string, key: ProviderKey) => sendJson<AiSe
 export const runAi = (token: string, input: { action?: string; prompt?: string; content: string; provider?: ProviderKey }) =>
   sendJson<{ text: string; provider: ProviderKey; model: string }>(token, 'POST', 'scripts/ai/run', input);
 
-export const listNiches = async (token: string) => (await sendJson<{ niches: Niche[] }>(token, 'GET', 'scripts/ai/niches')).niches;
+export const listNiches = (token: string) => loadPart<Niche[]>(token, { name: 'niches' });
 export const saveNiche = (token: string, input: Partial<Omit<Niche, 'id'>>, id?: string) =>
   sendJson<{ niche: Niche }>(token, id ? 'PATCH' : 'POST', id ? `scripts/ai/niches/${id}` : 'scripts/ai/niches', input);
 export const deleteNiche = (token: string, id: string) => sendJson<void>(token, 'DELETE', `scripts/ai/niches/${id}`);
@@ -253,15 +294,7 @@ async function download(token: string, path: string, fallbackName: string) {
     const data = await res.json().catch(() => ({}));
     throw new Error(`Error ${res.status}: ${data.error || 'Download failed'}`);
   }
-  const cd = res.headers.get('Content-Disposition') ?? '';
-  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
-  const name = utf8 ? decodeURIComponent(utf8) : /filename="([^"]+)"/.exec(cd)?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await res.blob());
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await saveResponse(res, fallbackName);
 }
 
 const folderQs = (folderId?: string) => (folderId ? `?folder=${encodeURIComponent(folderId)}` : '');

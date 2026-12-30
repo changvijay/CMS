@@ -3,6 +3,7 @@ import { pool, isDbReady, getInstagramAccountsByUserId, getLinkedInAccountsByUse
 import { pickAccount } from '../utils/accounts.js';
 import { syncFacebookPage, syncInstagramAccount, syncLinkedInAccount, syncYoutubeAccount } from '../services/syncService.js';
 import { getFacebookPagesByUserId } from './facebookInsights.js';
+import { loadAccess } from '../services/clientAccess.js';
 import { isAuthError } from '../utils/authErrors.js';
 import {
   METRICS,
@@ -109,7 +110,7 @@ const clientError = (status, body) => Object.assign(new Error(body.error), { sta
 /**
  * One Instagram, YouTube or LinkedIn account's daily numbers over [since, until] (default: the last 30 days), with
  * totals, changes against the period before, a 7-day average, unusual days, a 7-day forecast and the best weekday.
- * Used by the History pages and the MCP tools. Throws clientError for bad input, no account, or a platform refusal.
+ * `deltas` is empty for a client whose agency doesn't show changes. Used by the History pages and the MCP tools. Throws clientError for bad input, no account, or a platform refusal.
  */
 export async function loadPlatformHistory(userId, platform, { accountId, since: sinceIn, until: untilIn, live = false } = {}) {
   if (!TABLES[platform]) throw clientError(400, { error: 'platform must be instagram, youtube or linkedin.' });
@@ -124,11 +125,12 @@ export async function loadPlatformHistory(userId, platform, { accountId, since: 
   const prevUntil = addDays(since, -1);
   const prevSince = addDays(prevUntil, -(span - 1));
 
+  const { changes } = await loadAccess(userId);
   let current, previous;
   try {
     [current, previous] = await Promise.all([
       loadDaily(platform, [account], since, until, { live }),
-      loadPrevious(platform, [account], prevSince, prevUntil),
+      changes ? loadPrevious(platform, [account], prevSince, prevUntil) : [],
     ]);
   } catch (error) {
     if (error.status === 400) throw clientError(400, { error: error.message });
@@ -160,7 +162,7 @@ export async function loadPlatformHistory(userId, platform, { accountId, since: 
       [`${primary}_ma7`]: ma7[i],
     })),
     totals: sumMetrics(daily, metrics),
-    deltas: computeDeltas(sumMetrics(daily, metrics), sumMetrics(previous, metrics)),
+    deltas: changes ? computeDeltas(sumMetrics(daily, metrics), sumMetrics(previous, metrics)) : {},
     anomalies: detectAnomalies(points),
     forecast: linearForecast(values, 7),
     best_weekday: bestWeekday(points),

@@ -14,7 +14,10 @@ import { createInsightsRouter } from './routes/insights.js';
 import { createDeepRouter } from './routes/deep.js';
 import { createWebhooksRouter } from './routes/webhooks.js';
 import { createMetaCallbacksRouter } from './routes/metaCallbacks.js';
+import { accessOf, isOwner } from './services/clientAccess.js';
+import { readAppVersion } from './utils/appVersion.js';
 import { createHealthRouter } from './routes/health.js';
+import { createAgencyRouter } from './routes/agency.js';
 import { createAutomationRouter } from './routes/automation.js';
 import { createScriptsRouter } from './routes/scripts.js';
 import { createVideoAiRouter, PREUPLOAD_PATH } from './routes/videoAi.js';
@@ -105,7 +108,10 @@ app.use(express.static(distPath, {
 }));
 
 // API data is per user: browsers may keep it but must check back (ETag -> 304 when unchanged).
+// The build number tells open tabs that there is a newer version (src/services/appVersion.ts).
+const appVersion = readAppVersion(distPath);
 app.use('/api', (req, res, next) => {
+  if (appVersion) res.setHeader('X-App-Version', appVersion);
   if (req.method === 'GET') {
     res.setHeader('Cache-Control', 'private, no-cache');
     res.setHeader('Vary', 'Authorization');
@@ -296,6 +302,7 @@ app.post('/api/auth/login', async (req, res) => {
       phone_number: user.phone_number,
       is_active: user.is_active,
       created_at: user.created_at,
+      access: await accessOf(user),
     };
 
     return res.json({
@@ -400,7 +407,7 @@ app.post('/api/auth/change-password', authenticateToken, async (req, res) => {
 async function requireOwner(req, res, next) {
   try {
     const user = await findUserById(req.user.userId);
-    if (!user || String(user.id) !== '1' || user.username !== 'chang') {
+    if (!isOwner(user)) {
       return res.status(404).json({ error: 'Not found.' });
     }
     next();
@@ -460,7 +467,7 @@ app.get('/api/auth/me', authenticateToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'User profile not found.' });
     }
-    return res.json({ user });
+    return res.json({ user: { ...user, access: await accessOf(user) } });
   } catch (error) {
     console.error('Error fetching profile:', error);
     return res.status(500).json({ error: 'Server error fetching user profile.' });
@@ -1066,6 +1073,7 @@ app.use('/api', createDeepRouter(authenticateToken));
 app.use('/api', createWebhooksRouter());
 app.use('/api', createMetaCallbacksRouter());
 app.use('/api', createHealthRouter(authenticateToken));
+app.use('/api', createAgencyRouter({ authenticateToken, requireOwner, jwtSecret: JWT_SECRET }));
 app.use('/api', createAutomationRouter(authenticateToken));
 app.use('/api', createScriptsRouter(authenticateToken));
 app.use('/api', createVideoAiRouter(authenticateToken));

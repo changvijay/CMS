@@ -16,6 +16,12 @@ export const SCRIPT_COLUMNS = [
   { header: 'Modified', key: 'modified', width: 16 },
 ];
 
+/** An agency's file covers several users, so each row says whose script it is. */
+export const AGENCY_SCRIPT_COLUMNS = [
+  { header: 'User ID', key: 'user_id', width: 10 },
+  ...SCRIPT_COLUMNS.filter((c) => !['created', 'modified'].includes(c.key)),
+];
+
 export const MAX_IMPORT_ROWS = 2000;
 
 const styleHeader = (sheet) => {
@@ -89,6 +95,31 @@ export async function buildTemplate({ categories, goals, folders = [] }) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+/** The sample sheet for an agency: a User ID on every row, and a second sheet that says which id is whose. */
+export async function buildAgencyTemplate(users) {
+  const wb = new ExcelJS.Workbook();
+  const s = wb.addWorksheet('Scripts');
+  s.columns = AGENCY_SCRIPT_COLUMNS;
+  const today = new Date().toISOString().slice(0, 10);
+  const [first, second = first] = users;
+  s.addRow({ user_id: first ? Number(first.id) : '', folder: 'Movie 1', title: 'Opening scene', notes: 'Hook: ...\nBody: ...\nCTA: Follow for more', reference: 'https://example.com', status: 'not_started', deadline: today });
+  s.addRow({ user_id: second ? Number(second.id) : '', title: 'Interval twist', notes: 'Outline the three key points', status: 'in_progress' });
+  styleHeader(s);
+
+  const u = wb.addWorksheet('Users');
+  u.columns = [{ header: 'User ID', key: 'id', width: 10 }, { header: 'Username', key: 'username', width: 32 }];
+  for (const x of users) u.addRow({ id: Number(x.id), username: x.username });
+  styleHeader(u);
+
+  const letter = (key) => s.getColumn(key).letter;
+  for (let r = 2; r <= 100; r += 1) {
+    if (users.length) s.getCell(`${letter('user_id')}${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: [`Users!$A$2:$A$${users.length + 1}`] };
+    s.getCell(`${letter('status')}${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: [`"${SCRIPT_STATUSES.join(',')}"`] };
+    s.getCell(`${letter('deadline')}${r}`).numFmt = 'yyyy-mm-dd';
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 /** The plain text of a cell, whatever exceljs gives back (rich text, hyperlink, formula result...). */
 export function cellText(v) {
   if (v === null || v === undefined) return '';
@@ -124,8 +155,12 @@ function cellDate(v) {
  * is skipped, or a folder will be created. Returns rows ready to insert with category ids and goal id resolved, each
  * with its `folder_name`, plus `newFolders` (names in the file that don't exist yet).
  * A duplicate is the same title in the same folder; `existing` is [{ title, folder }] (`existingTitles` = unfiled).
+ *
+ * With `users` ([{ id, username, existing, categories, goals, folders }]) the file covers several people: every row
+ * needs the User ID of one of them and is matched against that person's own lists. Rows and `newFolders`
+ * ({ user_id, name }) then carry the `user_id`.
  */
-export async function parseImport(buffer, { existing = [], existingTitles = [], categories = [], goals = [], folders = [], intoFolder = null }) {
+export async function parseImport(buffer, { existing = [], existingTitles = [], categories = [], goals = [], folders = [], intoFolder = null, users = null }) {
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(buffer);
@@ -138,13 +173,23 @@ export async function parseImport(buffer, { existing = [], existingTitles = [], 
   const header = {};
   sheet.getRow(1).eachCell((cell, col) => { header[cellText(cell.value).trim().toLowerCase()] = col; });
   if (!header.title) return { rows: [], errors: ['The first row must have a "Title" column.'], warnings: [], newFolders: [] };
+  const userCol = header['user id'] ?? header.user_id ?? header.userid;
+  if (users && !userCol) return { rows: [], errors: ['The first row must have a "User ID" column.'], warnings: [], newFolders: [] };
 
-  const catByName = new Map(categories.map((c) => [c.name.toLowerCase(), String(c.id)]));
-  const goalByTitle = new Map(goals.map((g) => [g.title.toLowerCase(), String(g.id)]));
   const dupKey = (folder, title) => `${(folder ?? '').toLowerCase()}\u0000${title.toLowerCase()}`;
-  const seen = new Set([...existing.map((e) => dupKey(e.folder, e.title)), ...existingTitles.map((t) => dupKey('', t))]);
-  const folderNames = new Map(folders.map((f) => [f.name.toLowerCase(), f.name]));
-  const newFolders = new Map();
+  /** What one person already has, to match their rows against. */
+  const ownerOf = (o) => ({
+    id: o.id === undefined ? undefined : String(o.id),
+    whose: o.username ? ` for ${o.username}` : '',
+    catByName: new Map(o.categories.map((c) => [c.name.toLowerCase(), String(c.id)])),
+    goalByTitle: new Map(o.goals.map((g) => [g.title.toLowerCase(), String(g.id)])),
+    seen: new Set(o.existing.map((e) => dupKey(e.folder, e.title))),
+    folderNames: new Map(o.folders.map((f) => [f.name.toLowerCase(), f.name])),
+    newFolders: new Map(),
+  });
+  const owners = users
+    ? new Map(users.map((u) => [String(u.id), ownerOf(u)]))
+    : new Map([['', ownerOf({ categories, goals, folders, existing: [...existing, ...existingTitles.map((title) => ({ title, folder: null }))] })]]);
   const rows = [];
   const errors = [];
   const warnings = [];
@@ -156,6 +201,11 @@ export async function parseImport(buffer, { existing = [], existingTitles = [], 
     const title = cellText(get(row, 'title')).trim();
     const anyValue = Object.values(header).some((col) => cellText(row.getCell(col).value).trim() !== '');
     if (!anyValue) continue;
+    const userId = users ? cellText(row.getCell(userCol).value).trim() : '';
+    if (users && !userId) { errors.push(`Row ${r}: User ID is empty.`); continue; }
+    const owner = owners.get(userId);
+    if (!owner) { errors.push(`Row ${r}: User ID "${userId.slice(0, 40)}" is not one of your users.`); continue; }
+    const { catByName, goalByTitle, seen, folderNames, newFolders, whose } = owner;
     if (!title) { errors.push(`Row ${r}: Title is empty.`); continue; }
     if (title.length > 200) { errors.push(`Row ${r}: Title is longer than 200 characters.`); continue; }
 
@@ -174,23 +224,24 @@ export async function parseImport(buffer, { existing = [], existingTitles = [], 
       else newFolders.set(folderName.toLowerCase(), folderName);
     }
     const key = dupKey(folderName, title);
-    if (seen.has(key)) { warnings.push(`Row ${r}: "${title}" already exists${folderName ? ` in ${folderName}` : ''}, skipped.`); continue; }
+    if (seen.has(key)) { warnings.push(`Row ${r}: "${title}" already exists${folderName ? ` in ${folderName}` : ''}${whose}, skipped.`); continue; }
     seen.add(key);
 
     const categoryIds = [];
     for (const name of cellText(get(row, 'categories')).split(',').map((n) => n.trim()).filter(Boolean)) {
       const id = catByName.get(name.toLowerCase());
       if (id) categoryIds.push(id);
-      else warnings.push(`Row ${r}: category "${name}" not found, left out.`);
+      else warnings.push(`Row ${r}: category "${name}" not found${whose}, left out.`);
     }
     const goalTitle = cellText(get(row, 'goal')).trim();
     let goalId = null;
     if (goalTitle) {
       goalId = goalByTitle.get(goalTitle.toLowerCase()) ?? null;
-      if (!goalId) warnings.push(`Row ${r}: goal "${goalTitle}" not found, left out.`);
+      if (!goalId) warnings.push(`Row ${r}: goal "${goalTitle}" not found${whose}, left out.`);
     }
 
     rows.push({
+      ...(users ? { user_id: owner.id } : {}),
       folder_name: folderName,
       title,
       notes: cellText(get(row, 'notes')).slice(0, 100_000),
@@ -206,9 +257,14 @@ export async function parseImport(buffer, { existing = [], existingTitles = [], 
     }
   }
   // Only create folders that still have a script to hold after duplicates are skipped.
-  const used = new Set(rows.map((r) => r.folder_name?.toLowerCase()).filter(Boolean));
-  const created = [...newFolders.values()].filter((n) => used.has(n.toLowerCase()));
-  for (const n of created) warnings.push(`New folder "${n}" will be created.`);
+  const created = [];
+  for (const o of owners.values()) {
+    const used = new Set(rows.filter((r) => r.user_id === o.id).map((r) => r.folder_name?.toLowerCase()).filter(Boolean));
+    for (const name of [...o.newFolders.values()].filter((n) => used.has(n.toLowerCase()))) {
+      created.push(users ? { user_id: o.id, name } : name);
+      warnings.push(`New folder "${name}" will be created${o.whose}.`);
+    }
+  }
   if (!rows.length && !errors.length && !warnings.length) errors.push('No scripts found in the file.');
   return { rows, errors, warnings, newFolders: created };
 }

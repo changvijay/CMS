@@ -1,21 +1,20 @@
 import { Link } from 'react-router-dom';
-import { getDashboard, listFolders } from '../services/scriptsApi';
+import { getDashboard, listFolders, localToday } from '../services/scriptsApi';
 import { useInView } from '../hooks/useInView';
 import { useLive } from './workspace/useLive';
 import { formatShortDate } from './charts/viz';
 import { SectionSkeleton } from './Skeleton';
 
-/** Same cache key as the Scripts dashboard, so opening either page reuses the other's data. */
-const DASHBOARD_KEY = 'scripts:dashboard';
-const FOLDERS_KEY = 'scripts:folders';
+/** The same keys as the Scripts pages, so what one loaded the other shows without asking again. */
+const keys = () => ({ dashboard: `scripts:dashboard:${localToday()}`, folders: `scripts:folders:${localToday()}` });
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
 /** A summary of the Scripts workspace for the Overview page: what's in progress, what's due, and goal progress. */
 export function ScriptsInsights({ token }: { token: string }) {
   // Sits at the bottom of Overview: only fetched once it scrolls near the screen.
   const [ref, inView] = useInView<HTMLElement>();
-  const state = useLive(() => getDashboard(token), DASHBOARD_KEY, inView);
-  const folders = useLive(() => listFolders(token), FOLDERS_KEY, inView);
+  const state = useLive(() => getDashboard(token), keys().dashboard, inView, { maxAge: 'visit' });
+  const folders = useLive(() => listFolders(token), keys().folders, inView, { maxAge: 'visit' });
   const d = state.data;
   const folderList = folders.data?.folders ?? [];
 

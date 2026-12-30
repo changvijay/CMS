@@ -12,6 +12,7 @@ import {
   loadStoredPosts,
   loadStoredReels,
 } from '../services/facebookInsights.js';
+import { loadAccess } from '../services/clientAccess.js';
 import { isStoredRange } from '../services/retention.js';
 import { syncFacebookPage } from '../services/syncService.js';
 
@@ -59,7 +60,7 @@ export function createFacebookInsightsRouter(authenticateToken) {
     try {
       const page = await pickPage(req.user.userId, req.query.accountId);
       if (!page) return res.status(404).json({ error: 'No Facebook Page connected.' });
-      return res.json(await handler(page, req.query));
+      return res.json(await handler(page, req.query, req.user.userId));
     } catch (err) {
       console.error('Facebook insights error:', err.message);
       const status = err.status === 400 ? 400 : err.status === 401 ? 401 : 502;
@@ -72,9 +73,10 @@ export function createFacebookInsightsRouter(authenticateToken) {
     cached(page, 'profile', () => fetchPageProfile(page))));
 
   // Preset ranges (7/14/30 days) read the saved days; a custom range (?live=1) or older days come from Facebook.
-  router.get('/facebook/insights/daily', authenticateToken, withPage(async (page, query) => {
+  router.get('/facebook/insights/daily', authenticateToken, withPage(async (page, query, userId) => {
     const { since, until } = checkedRange(query);
-    const report = await buildDailyReport(page, since, until, { live: wantsLive(query) });
+    const { changes } = await loadAccess(userId);
+    const report = await buildDailyReport(page, since, until, { live: wantsLive(query), changes });
     if (report.source === 'live' && !wantsLive(query) && isStoredRange(since, until)) saveInBackground(page);
     return report;
   }));

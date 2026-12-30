@@ -1,3 +1,4 @@
+import { accountPath, type AgencyAccount, type HealthApi } from './agency';
 import type { Platform as PublishPlatform, PublishAccount, WizardState } from '../components/publish/types';
 import { oauthLog } from './oauthDebug';
 import { apiFetch, getRefreshToken } from './client';
@@ -9,6 +10,8 @@ export interface User {
   phone_number?: string;
   is_active: boolean;
   created_at: string;
+  /** What their agency lets them see (server/services/clientAccess.js). Missing from a server that doesn't know it yet. */
+  access?: { health: boolean; changes: boolean };
 }
 
 export interface InstagramAccount {
@@ -759,7 +762,7 @@ export interface AutomationRule {
   disclose_automation: boolean;
   cooldown_hours: number;
   created_at: string;
-  /** How many replies this rule has sent. */
+  /** How many replies this rule sent in the last 90 days. */
   sent_count?: number;
 }
 
@@ -875,6 +878,9 @@ export function isOwner(user: User): boolean {
   return String(user.id) === '1' && user.username === 'chang';
 }
 
+/** Whether the Health page is there for this user (the server checks this too). */
+export const seesHealth = (user: User) => user.access?.health ?? isOwner(user);
+
 export interface NewUser {
   username: string;
   email_address: string;
@@ -890,6 +896,56 @@ export async function fetchUsers(token: string): Promise<User[]> {
 export async function createUser(token: string, body: NewUser): Promise<User> {
   const data = await sendJson<{ user: User }>(token, 'POST', 'admin/users', body);
   return data.user;
+}
+
+/** An agency login and the CMS users whose accounts it can see (owner only). */
+export interface AgencyRecord {
+  id: string;
+  name: string;
+  email: string;
+  is_active: boolean;
+  last_login_at: string | null;
+  /** Accounts the agency unmapped from itself. */
+  unmapped: { id: string; platform: 'instagram' | 'facebook'; name: string | null; unmapped_at: string }[];
+  created_at: string;
+  users: { id: string; username: string }[];
+}
+
+export interface MappableUser { id: string; username: string; instagram: number; facebook: number }
+
+export function fetchAgencies(token: string): Promise<{ agencies: AgencyRecord[]; users: MappableUser[] }> {
+  return sendJson(token, 'GET', 'admin/agencies');
+}
+
+export async function createAgency(token: string, body: { name: string; email: string; password: string }): Promise<AgencyRecord> {
+  return (await sendJson<{ agency: AgencyRecord }>(token, 'POST', 'admin/agencies', body)).agency;
+}
+
+export function updateAgency(token: string, id: string, body: { name?: string; email?: string; password?: string; is_active?: boolean }): Promise<{ agency: AgencyRecord }> {
+  return sendJson(token, 'PATCH', `admin/agencies/${id}`, body);
+}
+
+export function setAgencyUsers(token: string, id: string, userIds: string[]): Promise<{ agency: AgencyRecord }> {
+  return sendJson(token, 'PUT', `admin/agencies/${id}/users`, { user_ids: userIds });
+}
+
+export function restoreAgencyAccount(token: string, id: string, unmappedId: string): Promise<{ agency: AgencyRecord }> {
+  return sendJson(token, 'POST', `admin/agencies/${id}/unmapped/${unmappedId}/restore`, {});
+}
+
+export function deleteAgency(token: string, id: string): Promise<{ ok: true }> {
+  return sendJson(token, 'DELETE', `admin/agencies/${id}`);
+}
+
+/** The Health page (owner only): the same answers an agency gets, for the owner's own accounts. */
+export function ownerHealthApi(token: string): HealthApi {
+  const call = <T,>(method: string, path: string, body?: unknown) => sendJson<T>(token, method, `health/${path}`, body)
+    .catch((err: Error) => { throw new Error(err.message.replace(/^Error \d+: /, '')); });
+  return {
+    list: async () => (await call<{ accounts: AgencyAccount[] }>('GET', 'accounts')).accounts,
+    load: (platform, id) => call('GET', accountPath(platform, id)),
+    check: (platform, id) => call('POST', `${accountPath(platform, id)}/check`, {}),
+  };
 }
 
 export async function fetchAutomationRules(token: string): Promise<AutomationRule[]> {
@@ -910,6 +966,32 @@ export function deleteAutomationRule(token: string, id: string | number): Promis
 
 export async function fetchAutomationLog(token: string): Promise<AutomationEvent[]> {
   return (await sendJson<{ events: AutomationEvent[] }>(token, 'GET', 'automation/log?limit=50')).events;
+}
+
+export interface AutoDmAccount {
+  id: string;
+  name: string;
+  /** Keyed by month, "2026-12". A month without DMs is missing. */
+  months: Record<string, { sent: number; failed: number }>;
+}
+export interface AutoDmMonths {
+  /** The last 12 months, oldest first; the last one is this month (India time). */
+  months: string[];
+  accounts: AutoDmAccount[];
+  /** Whether this login may also see every user. */
+  owner: boolean;
+}
+export interface AutoDmUsers {
+  months: string[];
+  users: { id: string; name: string; accounts: AutoDmAccount[] }[];
+}
+
+export function fetchAutoDmMonths(token: string): Promise<AutoDmMonths> {
+  return sendJson(token, 'GET', 'automation/months');
+}
+
+export function fetchAutoDmUsers(token: string): Promise<AutoDmUsers> {
+  return sendJson(token, 'GET', 'automation/months/users');
 }
 
 export function fetchAutomationStatus(token: string): Promise<AutomationStatus> {

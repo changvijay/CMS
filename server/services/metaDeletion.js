@@ -70,6 +70,8 @@ export async function deleteMetaUserData(pool, provider, metaUserId) {
           : 'SELECT unnest(ARRAY[page_id, ig_user_id]) AS id FROM instagram_accounts WHERE page_id = ANY($1) OR ig_user_id = ANY($1)', [metaIds]);
       const gone = metaIds.filter((id) => !shared.some((s) => s.id === id));
       await run('health_alerts', 'DELETE FROM account_health_events WHERE platform = $1 AND source_id = ANY($2)', [provider, gone]);
+      await run('daily_checks', 'DELETE FROM account_daily_checks WHERE platform = $1 AND source_id = ANY($2)', [provider, gone]);
+      await run('agency_unmapped_accounts', 'DELETE FROM agency_unmapped_accounts WHERE platform = $1 AND source_id = ANY($2)', [provider, gone]);
       await run('policy_events', 'DELETE FROM account_policy_events WHERE source_id = ANY($1)', [gone]);
       if (provider === 'facebook') await run('page_status', 'DELETE FROM page_integrity_status WHERE page_id = ANY($1)', [gone]);
     }

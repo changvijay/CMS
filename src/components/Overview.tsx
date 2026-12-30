@@ -4,6 +4,7 @@ import { Area, AreaChart, CartesianGrid, Cell, Legend, Pie, PieChart, Responsive
 import { fetchOverview, syncNow, type SyncResult } from '../services/api';
 import { STORED_MAX_AGE, invalidateAfterSync, useLive } from './workspace/useLive';
 import { KpiCard } from './charts/KpiCard';
+import { useShowChanges } from './workspace/showChanges';
 import { AccountCards } from './workspace/AccountCards';
 import { formatCompact, formatShortDate } from './charts/viz';
 import { lastDaysRange } from '../utils/dates';
@@ -25,6 +26,7 @@ const KPI = [
 ];
 
 export default function Overview({ token }: { token: string }) {
+  const showChanges = useShowChanges();
   const [days, setDays] = useState(30);
   const [rankBy, setRankBy] = useState<'engagement' | 'views'>('engagement');
   const [syncing, setSyncing] = useState(false);
@@ -192,7 +194,7 @@ export default function Overview({ token }: { token: string }) {
               <div className="viz-table-wrap">
                 <table className="viz-table">
                   <thead>
-                    <tr><th>Metric</th>{shown.map((p) => <Fragment key={p}><th>{PLATFORM_NAME[p]}</th><th>vs prev</th></Fragment>)}</tr>
+                    <tr><th>Metric</th>{shown.map((p) => <Fragment key={p}><th>{PLATFORM_NAME[p]}</th>{showChanges && <th>vs prev</th>}</Fragment>)}</tr>
                   </thead>
                   <tbody>
                     {KPI.map((k) => {
@@ -204,7 +206,7 @@ export default function Overview({ token }: { token: string }) {
                           {shown.map((p) => (
                             <Fragment key={p}>
                               <td>{data.totals[p][k.key]?.toLocaleString()}</td>
-                              <td>{fmt(pct(p))}</td>
+                              {showChanges && <td>{fmt(pct(p))}</td>}
                             </Fragment>
                           ))}
                         </tr>

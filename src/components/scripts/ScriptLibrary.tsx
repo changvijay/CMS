@@ -1,22 +1,18 @@
-import { useEffect, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CaretRight, DownloadSimple, Folder, Kanban, LinkSimple, UploadSimple, ListBullets, MagnifyingGlass, NotePencil, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react';
+import { CaretRight, DownloadSimple, Folder, Kanban, UploadSimple, ListBullets, MagnifyingGlass, NotePencil, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react';
 import {
-  bulkDeleteScripts, bulkMoveScripts, downloadExport, listScripts, updateScript, type Script, type ScriptCategory, type ScriptFolder, type ScriptStatus,
+  bulkDeleteScripts, bulkMoveScripts, downloadExport, getBoard, listScripts, updateScript, type Script, type ScriptRow, type ScriptCategory, type ScriptFolder, type ScriptStatus,
 } from '../../services/scriptsApi';
 import { errorMessage } from '../../utils/errors';
-import { useLive } from '../workspace/useLive';
 import { Modal } from '../workspace/ui';
 import ImportPanel from './ImportPanel';
 import DailyIdeaCard from './DailyIdeaCard';
 import { DeleteFolderModal, FolderChip, FolderModal, MoveModal, NewFolderChip } from './Folders';
-import { CategoryChips, DeadlineChip, EmptyState, Pager, SkeletonRows, StatusDot, StatusSelect } from './shared';
+import { DeadlineChip, EmptyState, SkeletonRows, StatusDot, StatusSelect } from './shared';
 import {
-  KEY, STATUSES, STATUS_LABEL, confirmDialog, readLibraryView, refreshScripts, saveLibraryView, timeAgo, toast, useCategories, useFolders, wordCount,
+  STATUSES, STATUS_LABEL, confirmDialog, readLibraryView, refreshScripts, saveLibraryView, toast, useCategories, useFolders, useScriptsData,
 } from './util';
-
-const LIST_PAGE = 8;
-const BOARD_LIMIT = 100;
 
 type FolderModalState = { kind: 'edit'; folder: ScriptFolder | null; then?: (f: ScriptFolder) => void } | { kind: 'delete'; folder: ScriptFolder } | null;
 
@@ -83,7 +79,7 @@ export default function ScriptLibrary({ token }: { token: string }) {
           <Link className="sv-btn sv-btn-primary" to="/scripts/library">Back to library</Link>
         </EmptyState>
       ) : (
-        <ScriptsArea {...shared} folder={folder} q={q} query={query} setQuery={setQuery} />
+        <ScriptsArea {...shared} folder={folder} folderId={folderParam} q={q} query={query} setQuery={setQuery} />
       )}
 
       {modal?.kind === 'edit' && <FolderModal token={token} folder={modal.folder} colors={colors} onClose={() => setModal(null)} onSaved={modal.then} />}
@@ -147,16 +143,18 @@ function FolderHeader({ token, folder, onEdit, onDelete }: { token: string; fold
 }
 
 /** Search, filters and the Board/List of scripts: the loose ones on the library home, or one folder's. */
-function ScriptsArea({ token, categories, folders, folder, q, query, setQuery, onStatus, onNewFolder }: {
-  token: string; categories: ScriptCategory[]; folders: ScriptFolder[]; folder: ScriptFolder | null; q: string; query: string; setQuery: (v: string) => void;
-  onStatus: (s: Script, st: ScriptStatus) => void; onNewFolder: (then?: (f: ScriptFolder) => void) => void;
+function ScriptsArea({ token, categories, folders, folder, folderId, q, query, setQuery, onStatus, onNewFolder }: {
+  token: string; categories: ScriptCategory[]; folders: ScriptFolder[]; folder: ScriptFolder | null; folderId: string | null; q: string; query: string; setQuery: (v: string) => void;
+  onStatus: (s: ScriptRow, st: ScriptStatus) => void; onNewFolder: (then?: (f: ScriptFolder) => void) => void;
 }) {
   const [view, setView] = useState<'board' | 'list'>(readLibraryView);
   const [category, setCategory] = useState('');
-  const changeView = (v: 'board' | 'list') => { setView(v); saveLibraryView(v); };
-  const searchingAll = !folder && Boolean(q);
+  const changeView = (v: 'board' | 'list') => { setView(v); setArchive(false); saveLibraryView(v); };
+  // The board links to its archived scripts; they open in the list.
+  const [archive, setArchive] = useState(false);
+  const searchingAll = !folderId && Boolean(q);
   // Home shows only scripts outside folders; a search on the home page looks in every folder.
-  const apiFolder = folder ? folder.id : searchingAll ? '' : 'none';
+  const apiFolder = folderId ? folderId : searchingAll ? '' : 'none';
   const newHref = folder ? `/scripts/library/new?folder=${folder.id}` : '/scripts/library/new';
 
   return (
@@ -180,9 +178,9 @@ function ScriptsArea({ token, categories, folders, folder, q, query, setQuery, o
       </div>
 
       {view === 'board'
-        ? <Board token={token} q={q} category={category} folder={apiFolder} newHref={newHref} categories={categories} folders={folders} showFolder={searchingAll} onStatus={onStatus} inFolder={Boolean(folder)} />
-        : <List key={`${apiFolder}:${q}:${category}`} token={token} q={q} category={category} folder={apiFolder} categories={categories} folders={folders}
-          onStatus={onStatus} onNewFolder={onNewFolder} currentFolder={searchingAll ? 'mixed' : folder?.id ?? null} newHref={newHref} showFolder={searchingAll} />}
+        ? <Board token={token} q={q} category={category} folder={apiFolder} newHref={newHref} folders={folders} showFolder={searchingAll} onStatus={onStatus} inFolder={Boolean(folderId)} onArchive={() => { setView('list'); setArchive(true); }} />
+        : <List key={`${apiFolder}:${q}:${category}:${archive}`} startStatus={archive ? 'archived' : ''} token={token} q={q} category={category} folder={apiFolder} folders={folders}
+          onStatus={onStatus} onNewFolder={onNewFolder} currentFolder={searchingAll ? 'mixed' : folderId} newHref={newHref} showFolder={searchingAll} />}
     </section>
   );
 }
@@ -194,22 +192,16 @@ const COLUMN_HINT: Record<ScriptStatus, string> = {
 };
 
 /** Three columns by status. Drag a card to another column to change its status. */
-function Board({ token, q, category, folder, newHref, categories, folders, showFolder, inFolder, onStatus }: {
-  token: string; q: string; category: string; folder: string; newHref: string; categories: ScriptCategory[]; folders: ScriptFolder[];
-  showFolder: boolean; inFolder: boolean; onStatus: (s: Script, st: ScriptStatus) => void;
+function Board({ token, q, category, folder, newHref, folders, showFolder, inFolder, onStatus, onArchive }: {
+  token: string; q: string; category: string; folder: string; newHref: string; folders: ScriptFolder[];
+  showFolder: boolean; inFolder: boolean; onStatus: (s: ScriptRow, st: ScriptStatus) => void; onArchive: () => void;
 }) {
-  const load = (status: ScriptStatus) => () => listScripts(token, { q, category, folder, status, pageSize: BOARD_LIMIT });
-  const cols = {
-    not_started: useLive(load('not_started'), `${KEY}board:not_started:${folder}:${q}:${category}`),
-    in_progress: useLive(load('in_progress'), `${KEY}board:in_progress:${folder}:${q}:${category}`),
-    completed: useLive(load('completed'), `${KEY}board:completed:${folder}:${q}:${category}`),
-  };
-  const [dragging, setDragging] = useState<Script | null>(null);
+  const board = useScriptsData(() => getBoard(token, { q, category, folder }), `board:${folder}:${q}:${category}`);
+  const [dragging, setDragging] = useState<ScriptRow | null>(null);
   const [over, setOver] = useState<ScriptStatus | null>(null);
 
-  const total = STATUSES.reduce((n, s) => n + (cols[s].data?.total ?? 0), 0);
-  const loaded = STATUSES.every((s) => cols[s].data);
-  if (loaded && total === 0) {
+  if (board.error && !board.data) return <div className="sv-banner error" role="alert">{board.error}</div>;
+  if (board.data && !board.data.archived && STATUSES.every((s) => !board.data?.columns[s].total)) {
     return q || category ? (
       <EmptyState icon={<MagnifyingGlass size={28} weight="duotone" />} title="No scripts match" body="Try another word, or clear the category filter." />
     ) : (
@@ -227,43 +219,43 @@ function Board({ token, q, category, folder, newHref, categories, folders, showF
     setDragging(null);
   };
 
+  const card = (s: ScriptRow) => (
+    <li key={s.id} draggable onDragStart={(e) => { setDragging(s); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { setDragging(null); setOver(null); }}
+      className={`sv-tile ${dragging?.id === s.id ? 'dragging' : ''}`}>
+      <Link to={`/scripts/library/${s.id}`} className="sv-tile-link">
+        <span className="title-4 sv-clamp-2">{s.title}</span>
+      </Link>
+      {showFolder && <FolderTag id={s.folder_id} folders={folders} />}
+      <span className="sv-tile-foot">
+        {s.deadline ? <DeadlineChip date={s.deadline} done={s.status === 'completed'} /> : <span className="caption-5 sv-soft">No deadline</span>}
+        <StatusSelect value={s.status} onChange={(next) => onStatus(s, next)} label={`Move ${s.title}`} />
+      </span>
+    </li>
+  );
+
   return (
     <div className="sv-board">
       {STATUSES.map((status) => {
-        const st = cols[status];
+        const first = board.data?.columns[status];
         return (
           <section key={status} className={`sv-col ${over === status ? 'over' : ''}`} aria-label={STATUS_LABEL[status]}
             onDragOver={(e) => { if (dragging) { e.preventDefault(); setOver(status); } }} onDragLeave={() => setOver(null)} onDrop={drop(status)}>
             <header className="sv-col-head">
               <StatusDot status={status} />
               <h2 className="title-3">{STATUS_LABEL[status]}</h2>
-              <span className="sv-count caption-3">{st.data?.total ?? 0}</span>
+              <span className="sv-count caption-3">{first?.total ?? 0}</span>
             </header>
             <p className="caption-5 sv-soft">{COLUMN_HINT[status]}</p>
-            {st.loading && !st.data ? <SkeletonRows rows={2} tall /> : (
+            {!first ? <SkeletonRows rows={2} tall /> : (
               <ul className="sv-col-list">
-                {(st.data?.scripts ?? []).map((s) => (
-                  <li key={s.id} draggable onDragStart={(e) => { setDragging(s); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { setDragging(null); setOver(null); }}
-                    className={`sv-tile ${dragging?.id === s.id ? 'dragging' : ''}`}>
-                    <Link to={`/scripts/library/${s.id}`} className="sv-tile-link">
-                      <span className="title-4 sv-clamp-2">{s.title}</span>
-                      {s.notes.trim() && <span className="caption-5 sv-soft sv-clamp-2">{preview(s.notes)}</span>}
-                    </Link>
-                    <span className="sv-meta">
-                      {showFolder && <FolderTag id={s.folder_id} folders={folders} />}
-                      <DeadlineChip date={s.deadline} done={s.status === 'completed'} />
-                      <CategoryChips ids={s.category_ids} categories={categories} max={2} />
-                    </span>
-                    <span className="sv-tile-foot">
-                      <span className="caption-5 sv-soft">{wordCount(s.notes)} words · {timeAgo(s.modified_at)}</span>
-                      <StatusSelect value={s.status} onChange={(next) => onStatus(s, next)} label={`Move ${s.title}`} />
-                    </span>
-                  </li>
-                ))}
+                {first.scripts.map(card)}
+                <MoreRows key={`${folder}:${q}:${category}`} token={token} filter={{ q, category, folder, status }} pages={first.pages} row={card} />
                 {status === 'not_started' && (
                   <li><Link className="sv-col-add" to={newHref}><Plus size={16} aria-hidden="true" /> New script</Link></li>
                 )}
-                {(st.data?.total ?? 0) > BOARD_LIMIT && <li className="caption-5 sv-soft">Showing the latest {BOARD_LIMIT}. Use search or the list view to see older ones.</li>}
+                {status === 'completed' && board.data!.archived > 0 && (
+                  <li><button type="button" className="sv-link" onClick={onArchive}>{board.data!.archived} archived</button><p className="caption-5 sv-soft">Completed and not changed for over a week.</p></li>
+                )}
               </ul>
             )}
           </section>
@@ -273,7 +265,32 @@ function Board({ token, q, category, folder, newHref, categories, folders, showF
   );
 }
 
-const preview = (notes: string) => notes.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+type RowFilter = { q: string; category: string; folder: string; status: string };
+/** Told which scripts a page after the first holds, and null when it goes away. */
+type OnRows = (page: number, ids: string[] | null) => void;
+
+/** The scripts after the first 20: each press of "Show more" loads 20 more under the ones already there. */
+function MoreRows({ token, filter, pages, row, onRows }: { token: string; filter: RowFilter; pages: number; row: (s: ScriptRow) => ReactNode; onRows?: OnRows }) {
+  const [shown, setShown] = useState(1);
+  return (
+    <>
+      {Array.from({ length: Math.min(shown, pages) - 1 }, (_, i) => <RowPage key={i} token={token} filter={filter} page={i + 2} row={row} onRows={onRows} />)}
+      {shown < pages && <li><button type="button" className="sv-btn sv-btn-ghost sv-more" onClick={() => setShown((n) => n + 1)}>Show more</button></li>}
+    </>
+  );
+}
+
+function RowPage({ token, filter, page, row, onRows }: { token: string; filter: RowFilter; page: number; row: (s: ScriptRow) => ReactNode; onRows?: OnRows }) {
+  const { q, category, folder, status } = filter;
+  const { data, error } = useScriptsData(() => listScripts(token, { ...filter, page }), `items:${folder}:${q}:${status}:${category}:${page}`);
+  useEffect(() => {
+    if (!data || !onRows) return;
+    onRows(page, data.scripts.map((s) => s.id));
+    return () => onRows(page, null);
+  }, [data, page, onRows]);
+  if (!data) return <li>{error ? <p className="caption-5 sv-soft" role="alert">{error}</p> : <SkeletonRows rows={2} tall />}</li>;
+  return <>{data.scripts.map(row)}</>;
+}
 
 /** Folder name tag, shown where scripts from several folders are mixed. */
 function FolderTag({ id, folders }: { id: string | null; folders: ScriptFolder[] }) {
@@ -282,18 +299,24 @@ function FolderTag({ id, folders }: { id: string | null; folders: ScriptFolder[]
   return <Link to={`/scripts/library?folder=${f.id}`} className="sv-folder-tag caption-4" style={{ ['--folder' as string]: f.color }}><Folder size={14} weight="fill" aria-hidden="true" /> {f.name}</Link>;
 }
 
-function List({ token, q, category = '', folder, categories, folders, onStatus, onNewFolder, showFolder = false, currentFolder = null, newHref = '/scripts/library/new' }: {
-  token: string; q: string; category?: string; folder: string; categories: ScriptCategory[]; folders: ScriptFolder[];
-  onStatus: (s: Script, st: ScriptStatus) => void; onNewFolder: (then?: (f: ScriptFolder) => void) => void;
-  showFolder?: boolean; currentFolder?: string | null; newHref?: string;
+type ListStatus = ScriptStatus | 'archived' | '';
+
+function List({ token, q, category = '', folder, folders, onStatus, onNewFolder, showFolder = false, currentFolder = null, newHref = '/scripts/library/new', startStatus = '' }: {
+  token: string; q: string; category?: string; folder: string; folders: ScriptFolder[];
+  onStatus: (s: ScriptRow, st: ScriptStatus) => void; onNewFolder: (then?: (f: ScriptFolder) => void) => void;
+  showFolder?: boolean; currentFolder?: string | null; newHref?: string; startStatus?: ListStatus;
 }) {
   const navigate = useNavigate();
-  const [status, setStatus] = useState<ScriptStatus | ''>('');
-  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<ListStatus>(startStatus);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
-  // "Open" (no status picked) leaves completed scripts out; the Completed chip shows them.
-  const state = useLive(() => listScripts(token, { q, status: status || 'open', category, folder, page, pageSize: LIST_PAGE }), `${KEY}items:${folder}:${q}:${status || 'open'}:${category}:${page}`);
+  const filter = { q, category, folder, status: status || 'open' };
+  // "Open" (no status picked) leaves completed scripts out; the Completed chip shows this week's, Archive the older ones.
+  const state = useScriptsData(() => listScripts(token, filter), `items:${folder}:${q}:${filter.status}:${category}:1`);
+
+  // For "Select all shown": the scripts of the pages loaded with Show more.
+  const more = useRef(new Map<number, string[]>());
+  const onRows = useCallback<OnRows>((page, ids) => { if (ids) more.current.set(page, ids); else more.current.delete(page); }, []);
 
   const toggle = (id: string) => setSelected((s) => {
     const n = new Set(s);
@@ -330,53 +353,45 @@ function List({ token, q, category = '', folder, categories, folders, onStatus, 
 
   const data = state.data;
   const filtered = Boolean(q || category || status);
+  const row = (s: ScriptRow) => (
+    <li key={s.id} className={`sv-list-item ${selected.has(s.id) ? 'selected' : ''}`}>
+      <input type="checkbox" className="sv-check" checked={selected.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} />
+      <button type="button" className="sv-list-main" onClick={() => navigate(`/scripts/library/${s.id}`)}><span className="title-3 sv-ellipsis">{s.title}</span></button>
+      <span className="sv-meta sv-list-meta">
+        {showFolder && <FolderTag id={s.folder_id} folders={folders} />}
+        {s.deadline ? <DeadlineChip date={s.deadline} done={s.status === 'completed'} /> : <span className="caption-5 sv-soft">No deadline</span>}
+      </span>
+      <StatusSelect value={s.status} onChange={(st) => onStatus(s, st)} label={`Status of ${s.title}`} />
+    </li>
+  );
+
   return (
     <>
       <div className="sv-chiprow" role="group" aria-label="Status">
-        {(['', ...STATUSES] as const).map((s) => (
+        {(['', ...STATUSES, 'archived'] as const).map((s) => (
           <button key={s || 'all'} type="button" className={`sv-chip ${status === s ? 'active' : ''}`} aria-pressed={status === s}
-            onClick={() => { setStatus(s); setPage(1); setSelected(new Set()); }}>
-            {s && <StatusDot status={s} />}{s ? STATUS_LABEL[s] : 'Open'}
+            onClick={() => { setStatus(s); setSelected(new Set()); }}>
+            {s && s !== 'archived' && <StatusDot status={s} />}{s === 'archived' ? 'Archive' : s ? STATUS_LABEL[s] : 'Open'}
           </button>
         ))}
         {showFolder && data && <span className="caption-4 sv-soft sv-push">{data.total} result{data.total === 1 ? '' : 's'} across all folders</span>}
       </div>
       {!data ? (state.error ? <div className="sv-banner error">{state.error}</div> : <SkeletonRows rows={5} tall />) : data.scripts.length === 0 ? (
-        <EmptyState icon={<NotePencil size={28} weight="duotone" />} title={filtered ? 'No scripts match' : currentFolder ? 'No open scripts in this folder' : 'No open scripts outside folders'}
-          body={filtered ? 'Try another search or filter.' : `Finished scripts are under Completed. ${currentFolder ? 'Write the next script for this project.' : 'Write a script here, or open a folder above.'}`}>
+        <EmptyState icon={<NotePencil size={28} weight="duotone" />} title={status === 'archived' && !q && !category ? 'Nothing archived yet' : filtered ? 'No scripts match' : currentFolder ? 'No open scripts in this folder' : 'No open scripts outside folders'}
+          body={status === 'archived' && !q && !category ? 'Scripts move here a week after they were completed and last changed.' : filtered ? 'Try another search or filter.' : `Finished scripts are under Completed, older ones under Archive. ${currentFolder ? 'Write the next script for this project.' : 'Write a script here, or open a folder above.'}`}>
           {!filtered && <Link className="sv-btn sv-btn-primary" to={newHref}><Plus size={16} weight="bold" aria-hidden="true" /> New script</Link>}
         </EmptyState>
       ) : (
-        <>
-          <ul className="sv-list">
-            {data.scripts.map((s) => (
-              <li key={s.id} className={`sv-list-item ${selected.has(s.id) ? 'selected' : ''}`}>
-                <input type="checkbox" className="sv-check" checked={selected.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} />
-                <button type="button" className="sv-list-main" onClick={() => navigate(`/scripts/library/${s.id}`)}>
-                  <span className="title-3 sv-ellipsis">{s.title}</span>
-                  {s.notes.trim() && <span className="body-6 sv-soft sv-clamp-2">{preview(s.notes)}</span>}
-                </button>
-                <span className="sv-meta sv-list-meta">
-                  {showFolder && <FolderTag id={s.folder_id} folders={folders} />}
-                  {s.reference && /^https?:\/\//i.test(s.reference) && (
-                    <a className="sv-ref caption-4" href={s.reference} target="_blank" rel="noopener noreferrer"><LinkSimple size={14} aria-hidden="true" />{s.reference.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 32)}</a>
-                  )}
-                  <DeadlineChip date={s.deadline} done={s.status === 'completed'} />
-                  <CategoryChips ids={s.category_ids} categories={categories} />
-                  <span className="caption-5 sv-soft">{timeAgo(s.modified_at)}</span>
-                </span>
-                <StatusSelect value={s.status} onChange={(st) => onStatus(s, st)} label={`Status of ${s.title}`} />
-              </li>
-            ))}
-          </ul>
-          <Pager page={data.page} pages={data.pages} onPage={(p) => { setPage(p); setSelected(new Set()); }} />
-        </>
+        <ul className="sv-list">
+          {data.scripts.map(row)}
+          <MoreRows key={filter.status} token={token} filter={filter} pages={data.pages} row={row} onRows={onRows} />
+        </ul>
       )}
 
       {selected.size > 0 && (
         <div className="sv-selbar" role="region" aria-label="Selected scripts">
           <span className="body-4">{selected.size} selected</span>
-          <button type="button" className="sv-link sv-link-light" onClick={() => setSelected(new Set(data?.scripts.map((s) => s.id)))}>Select page</button>
+          <button type="button" className="sv-link sv-link-light" onClick={() => setSelected(new Set([...(data?.scripts ?? []).map((s) => s.id), ...[...more.current.values()].flat()]))}>Select all shown</button>
           <button type="button" className="sv-link sv-link-light" onClick={() => setSelected(new Set())}>Clear</button>
           <button type="button" className="sv-btn sv-btn-ghost sv-btn-sm" onClick={() => setMoving(true)}><Folder size={16} aria-hidden="true" /> Move to folder</button>
           <button type="button" className="sv-btn sv-btn-danger sv-btn-sm" onClick={removeSelected}><Trash size={16} aria-hidden="true" /> Delete</button>

@@ -1,4 +1,5 @@
 import { pool } from '../db.js';
+import { trimPosts } from './postCleanup.js';
 import { loadCredentials } from './publishAccounts.js';
 import { notePublishResult } from './instagramHealth.js';
 import { publishInstagram } from './publishers/instagram.js';
@@ -87,6 +88,7 @@ export async function runTarget(targetId, { publishers = PUBLISHERS, now = () =>
     }
   } finally {
     await refreshPostStatus(target.post_id).catch(() => {});
+    await trimPosts(pool, target.user_id).catch((err) => console.error('Could not remove old posts:', err.message));
   }
   return target.id;
 }

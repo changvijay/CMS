@@ -11,10 +11,10 @@ export function toApiError(json, status) {
   return { code: e.code || status || 502, message: e.message || 'Instagram API error', reason: e.type, ...(e.error_subcode ? { subcode: e.error_subcode } : {}) };
 }
 
-export async function igGet(account, path, params = {}) {
+export async function igGet(account, path, params = {}, { timeoutMs } = {}) {
   const qs = new URLSearchParams({ ...params, access_token: account.access_token });
   try {
-    const res = await fetch(`${BASE}/${path}?${qs.toString()}`);
+    const res = await fetch(`${BASE}/${path}?${qs.toString()}`, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined);
     const json = await res.json();
     if (!res.ok || json.error) return { error: toApiError(json, res.status) };
     return { data: json };

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { canRepair, repairAndReload } from '../services/repair';
 
 interface Props {
   children: ReactNode;
@@ -8,6 +9,8 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** The page is being repaired: its saved data is deleted and it loads again. */
+  fixing: boolean;
 }
 
 const RELOAD_KEY = 'errorBoundaryReloadAt';
@@ -18,13 +21,13 @@ const isChunkError = (e: Error) =>
 
 /**
  * Without this, one component throwing while it draws makes React remove the whole app: a blank white page.
- * This shows what went wrong instead, and keeps the navbar usable.
+ * This repairs the page by itself once (old saved data is the usual reason), and otherwise says so and keeps the navbar usable.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, fixing: false };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, fixing: !isChunkError(error) && canRepair() };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -37,26 +40,26 @@ export class ErrorBoundary extends Component<Props, State> {
         try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* storage blocked */ }
         window.location.reload();
       }
+    } else if (this.state.fixing) {
+      void repairAndReload();
     }
   }
 
   componentDidUpdate(prev: Props) {
-    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null, fixing: false });
   }
 
   render() {
-    const { error } = this.state;
+    const { error, fixing } = this.state;
     if (!error) return this.props.children;
+    if (fixing) return <p className="page-fixing" role="status">Loading the page again…</p>;
     return (
       <div className="ws">
         <main className="ws-main">
           <div className="ws-empty ws-empty-cta" role="alert">
-            <h3>This page hit an error</h3>
-            <p>{isChunkError(error) ? 'The app was updated while this tab was open.' : error.message}</p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-              <button className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button>
-              <button className="btn btn-secondary" onClick={() => this.setState({ error: null })}>Try again</button>
-            </div>
+            <h3>Something went wrong</h3>
+            <p>{isChunkError(error) ? 'The app was updated while this tab was open.' : 'This page could not be shown. You stay signed in, and nothing you saved is lost.'}</p>
+            <button className="btn btn-primary" onClick={() => void repairAndReload()}>Fix and reload</button>
           </div>
         </main>
       </div>

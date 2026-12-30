@@ -1,6 +1,9 @@
+import { APP_BUILD } from './appVersion';
+
 /**
  * Keeps `useLive` results in IndexedDB so a reload shows the last data at once instead of spinners.
  * Every entry belongs to one user; signing out or switching user wipes the store.
+ * Every entry also belongs to the build that saved it: another build may expect different JSON, so it deletes them unread.
  * All calls fail quietly: without IndexedDB (private mode, old browser) the app just works from memory.
  */
 const DB_NAME = 'cms-cache';
@@ -13,6 +16,12 @@ export interface PersistedEntry {
   key: string;
   data: unknown;
   at: number;
+  /** Missing on entries from before builds were numbered. */
+  build?: string;
+}
+
+export function splitByBuild(entries: PersistedEntry[], build: string) {
+  return { mine: entries.filter((e) => e.build === build), others: entries.filter((e) => e.build !== build) };
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -55,7 +64,7 @@ function run(mode: IDBTransactionMode, work: (store: IDBObjectStore) => void): P
   );
 }
 
-/** All entries saved for `owner`, oldest first. */
+/** All entries saved for `owner` by this build, oldest first. */
 export function readAll(owner: string): Promise<PersistedEntry[]> {
   return openDb().then(
     (db) =>
@@ -63,7 +72,11 @@ export function readAll(owner: string): Promise<PersistedEntry[]> {
         if (!db) return resolve([]);
         try {
           const req = db.transaction(STORE, 'readonly').objectStore(STORE).index('owner').getAll(owner);
-          req.onsuccess = () => resolve((req.result as PersistedEntry[]).sort((a, b) => a.at - b.at));
+          req.onsuccess = () => {
+            const { mine, others } = splitByBuild(req.result as PersistedEntry[], APP_BUILD);
+            void deleteEntries(owner, others.map((e) => e.key));
+            resolve(mine.sort((a, b) => a.at - b.at));
+          };
           req.onerror = () => resolve([]);
         } catch {
           resolve([]);
@@ -73,7 +86,7 @@ export function readAll(owner: string): Promise<PersistedEntry[]> {
 }
 
 export function writeEntry(owner: string, key: string, data: unknown, at: number): Promise<void> {
-  return run('readwrite', (s) => s.put({ id: `${owner}\u0000${key}`, owner, key, data, at } satisfies PersistedEntry));
+  return run('readwrite', (s) => s.put({ id: `${owner}\u0000${key}`, owner, key, data, at, build: APP_BUILD } satisfies PersistedEntry));
 }
 
 export function deleteEntries(owner: string, keys: string[]): Promise<void> {

@@ -567,3 +567,26 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); outline
 .apikey-meta { color: var(--text-muted); font-size: 0.8rem; }
 .apikey-meta code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 @media (max-width: 640px) { .apikey-write { grid-column: auto; } .apikey-copy { grid-template-columns: 1fr; } }
+
+/* Auto DMs per month */
+.dm-counts { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 32px; align-items: start; }
+.dm-total { margin: 0 0 12px; color: var(--text-secondary); }
+.dm-total b { font-size: 1.9rem; line-height: 1; color: var(--text-primary); margin-right: 4px; }
+.dm-counts small { color: var(--text-secondary); font-size: 0.8rem; }
+.dm-total small { margin-left: 10px; }
+.dm-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+.dm-bars button { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 122px; padding: 4px 0; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); font-size: 0.75rem; cursor: pointer; }
+.dm-bars button:hover { background: #f4f5f8; }
+.dm-bars i { width: min(24px, 70%); min-height: 2px; border-radius: 4px 4px 0 0; background: var(--series-1); opacity: 0.4; }
+.dm-bars [aria-pressed='true'] { color: var(--text-primary); font-weight: 700; }
+.dm-bars [aria-pressed='true'] i { opacity: 1; }
+.dm-bars b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dm-rows { list-style: none; margin: 0; padding: 0; }
+.dm-rows li, .dm-users summary { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 0; border-bottom: 1px solid #eef0f4; }
+.dm-rows li > span, .dm-users summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-counts li b, .dm-counts summary b { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.dm-users summary { cursor: pointer; font-weight: 600; }
+.dm-users summary::before { content: '▸'; color: var(--text-secondary); }
+.dm-users details[open] summary::before { content: '▾'; }
+.dm-users .dm-rows { padding-left: 20px; }
+@media (max-width: 760px) { .dm-counts { grid-template-columns: minmax(0, 1fr); } }

@@ -1,20 +1,25 @@
 import type { ScriptGoal, ScriptStatus, ScriptTodo, Priority } from '../../services/scriptsApi';
 import { listCategories, listFolders, listGoals, getAiSettings, localToday } from '../../services/scriptsApi';
-import { invalidateLiveCache, useLive } from '../workspace/useLive';
+import { dropLiveCache, invalidateLiveCache, useLive, type LiveState } from '../workspace/useLive';
 
 export const STATUS_LABEL: Record<ScriptStatus, string> = { not_started: 'Not started', in_progress: 'In progress', completed: 'Completed' };
 export const STATUSES: ScriptStatus[] = ['not_started', 'in_progress', 'completed'];
 export const PRIORITY_LABEL: Record<Priority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 export const PRIORITIES: Priority[] = ['high', 'medium', 'low'];
 
-/** Every Scripts request is cached under this prefix, so one call refreshes all views after a change. */
+/** Every Scripts request is cached under this prefix, so one call refreshes everything on screen after a change. */
 export const KEY = 'scripts:';
 export const refreshScripts = () => invalidateLiveCache(KEY);
+/** After saving from the editor: the other views load again when they are opened, and nothing is asked while typing. */
+export const forgetScripts = () => dropLiveCache(KEY);
 
-export const useCategories = (token: string) => useLive(() => listCategories(token), `${KEY}categories`);
-export const useGoals = (token: string) => useLive(() => listGoals(token), `${KEY}goals`);
-export const useFolders = (token: string) => useLive(() => listFolders(token), `${KEY}folders`);
-export const useAiSettings = (token: string) => useLive(() => getAiSettings(token), `${KEY}ai-settings`);
+/** Loads once per visit and then answers from memory, until a change or the Refresh button. */
+export const useScriptsData = <T>(load: () => Promise<T>, key: string): LiveState<T> => useLive(load, KEY + key, true, { maxAge: 'visit' });
+
+export const useCategories = (token: string) => useScriptsData(() => listCategories(token), 'categories');
+export const useGoals = (token: string) => useScriptsData(() => listGoals(token), 'goals');
+export const useFolders = (token: string) => useScriptsData(() => listFolders(token), `folders:${localToday()}`);
+export const useAiSettings = (token: string) => useScriptsData(() => getAiSettings(token), 'ai-settings');
 
 const parseDay = (d: string) => new Date(`${d}T00:00:00`);
 const DAY_MS = 86_400_000;
@@ -117,3 +122,17 @@ export function readLibraryView(): 'board' | 'list' {
 export function saveLibraryView(v: 'board' | 'list') {
   try { localStorage.setItem(LIBRARY_VIEW_KEY, v); } catch { /* private mode */ }
 }
+
+/** What the script editor edits. Empty strings stand for "none". */
+export interface ScriptForm {
+  title: string;
+  notes: string;
+  reference: string;
+  status: ScriptStatus;
+  deadline: string;
+  goal_id: string;
+  folder_id: string;
+  category_ids: string[];
+}
+export type SetScriptField = <K extends keyof ScriptForm>(k: K, v: ScriptForm[K]) => void;
+export const EMPTY_FORM: ScriptForm = { title: '', notes: '', reference: '', status: 'not_started', deadline: '', goal_id: '', folder_id: '', category_ids: [] };

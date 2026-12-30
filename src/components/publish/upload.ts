@@ -1,3 +1,4 @@
+import { whileSaving } from '../../services/appVersion';
 import { completeUpload, startUpload } from '../../services/api';
 import type { MediaItem } from './types';
 
@@ -53,7 +54,7 @@ export async function uploadFile(token: string, file: File, update: (item: Media
     const started = await startUpload(token, { fileName: file.name, mime: item.mime, bytes: file.size });
     item = { ...item, assetId: started.id };
     update(item);
-    await putWithProgress(started.uploadUrl, file, (progress) => update({ ...item, progress }));
+    await whileSaving(putWithProgress(started.uploadUrl, file, (progress) => update({ ...item, progress })));
     const done = await completeUpload(token, started.id, { width: dims.width, height: dims.height, duration: dims.duration });
     item = { ...item, status: 'ready', progress: 100, url: done.asset.public_url, bytes: Number(done.asset.bytes) || file.size };
   } catch (err) {

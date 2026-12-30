@@ -62,3 +62,10 @@ code {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
+
+/* A newer version of the app is ready (components/UpdateBar.tsx). */
+.update-bar { position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--border-color); border-radius: 9999px; background: #fff; box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16); font-size: 14px; font-weight: 500; }
+.update-bar button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 9999px; background: var(--accent-primary); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.update-bar button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.page-fixing { padding: 72px 20px; text-align: center; color: var(--text-secondary); }
+@media print { .update-bar { display: none; } }

@@ -9,8 +9,11 @@ export interface LiveState<T> {
 }
 
 export interface LiveOptions {
-  /** How long (ms) a cached result counts as fresh enough to skip the request. Default 0: always refresh in the background. */
-  maxAge?: number;
+  /**
+   * How long (ms) a cached result counts as fresh enough to skip the request. Default 0: always refresh in the background.
+   * 'visit': anything loaded since this page was opened, until it is invalidated; a copy saved on the device is still checked once.
+   */
+  maxAge?: number | 'visit';
 }
 
 /** For slow analytics calls that don't change minute to minute. */
@@ -29,6 +32,8 @@ const MAX_ENTRIES = 500;
 /** Whose data is in the cache; results are saved to the device under this id. Null = keep in memory only. */
 let owner: string | null = null;
 const cache = new Map<string, { data: unknown; at: number }>();
+const openedAt = Date.now();
+const isFresh = (at: number, maxAge: number | 'visit') => (maxAge === 'visit' ? at >= openedAt : Date.now() - at < maxAge);
 /** Requests still running, so two views asking for the same key share one call. */
 const inflight = new Map<string, Promise<unknown>>();
 /** Mounted hooks, told when their key is invalidated so they reload. */
@@ -71,12 +76,17 @@ export async function hydrateLiveCache(userId: string | number): Promise<void> {
  * Call after anything that changes what those requests return (a sync, adding or removing an account).
  */
 export function invalidateLiveCache(...prefixes: string[]) {
+  dropLiveCache(...prefixes);
+  for (const notify of listeners) notify(prefixes.join('\u0000'));
+}
+
+/** Like `invalidateLiveCache`, but what is on screen stays as it is: it loads again the next time it is opened. */
+export function dropLiveCache(...prefixes: string[]) {
   const matches = (key: string) => prefixes.some((p) => key.startsWith(p));
   const dropped = [...cache.keys()].filter(matches);
   for (const key of dropped) cache.delete(key);
   if (owner) void persisted.deleteEntries(owner, dropped);
   for (const key of [...inflight.keys()]) if (matches(key)) inflight.delete(key);
-  for (const notify of listeners) notify(prefixes.join('\u0000'));
 }
 
 /** Exposed for tests. */
@@ -180,7 +190,7 @@ export function useLive<T>(load: () => Promise<T>, key: string, enabled = true, 
       const usable = hit !== undefined && Date.now() - hit.at < STALE_LIMIT;
       if (usable) {
         setState({ data: hit.data as T, error: null, loading: false });
-        if (Date.now() - hit.at < maxAge) return;
+        if (isFresh(hit.at, maxAge)) return;
       } else {
         // Keep showing the previous data (if any) while the new request loads; views decide whether to show a spinner.
         setState((s) => ({ ...s, loading: true, error: null }));

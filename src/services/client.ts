@@ -1,3 +1,5 @@
+import { versionedFetch } from './appVersion';
+
 /**
  * Session handling for every API call: keeps the access token fresh using the long-lived refresh token,
  * so a user stays signed in until they press Logout.
@@ -68,7 +70,7 @@ export function refreshSession(): Promise<string | null> {
     try {
       const refreshToken = getRefreshToken();
       if (!refreshToken) return null;
-      const res = await fetch('/api/auth/refresh', {
+      const res = await versionedFetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
@@ -96,7 +98,7 @@ export async function logoutSession(): Promise<void> {
   clearSession();
   if (!refreshToken) return;
   try {
-    await fetch('/api/auth/logout', {
+    await versionedFetch('/api/auth/logout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
@@ -125,7 +127,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
     const latest = getAccessToken();
     if (latest) headers.set('Authorization', `Bearer ${latest}`);
   }
-  const res = await fetch(input, { ...init, headers });
+  const res = await versionedFetch(input, { ...init, headers });
   if (!auth || !(await isSessionError(res))) return res;
 
   let fresh: string | null;
@@ -139,5 +141,5 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
     return res;
   }
   headers.set('Authorization', `Bearer ${fresh}`);
-  return fetch(input, { ...init, headers });
+  return versionedFetch(input, { ...init, headers });
 }

@@ -3,14 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowClockwise, ArrowRight, CaretDown, CheckCircle, Copy, Fire, Plus } from '@phosphor-icons/react';
 import { acceptDailyIdea, getDailyIdea, listNiches, type DailyIdea } from '../../services/scriptsApi';
 import { errorMessage } from '../../utils/errors';
-import { useLive } from '../workspace/useLive';
-import { KEY, refreshScripts, toast, useAiSettings } from './util';
+import { refreshScripts, toast, useAiSettings, useScriptsData } from './util';
 
 /** Today's AI script idea for a niche. Generated once a day per niche on the server; "New idea" asks again. */
 export default function DailyIdeaCard({ token }: { token: string }) {
   const navigate = useNavigate();
   const ai = useAiSettings(token);
-  const niches = useLive(() => listNiches(token), `${KEY}niches`);
+  const niches = useScriptsData(() => listNiches(token), 'niches');
   const [open, setOpen] = useState(false);
   const [nicheId, setNicheId] = useState<string | null>(null);
   const [idea, setIdea] = useState<DailyIdea | null>(null);

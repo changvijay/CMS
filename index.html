@@ -9,6 +9,21 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // If the app can't start (its file didn't load, or it broke before drawing), say so instead of staying white.
+      (function () {
+        var root = document.getElementById('root');
+        function show() {
+          if (root.childElementCount) return;
+          root.innerHTML = '<div role="alert" style="margin:auto;padding:24px;max-width:420px;text-align:center;font:16px/1.5 system-ui,sans-serif;color:#111827"><h1 style="font-size:20px;margin:0 0 8px">The page didn\u2019t load</h1><p style="margin:0 0 16px;color:#4b5563">Check your internet, then load it again.</p><button type="button" style="min-height:44px;padding:0 24px;border:0;border-radius:9999px;background:#4f46e5;color:#fff;font:inherit;font-weight:600;cursor:pointer">Reload</button></div>';
+          root.querySelector('button').onclick = function () { location.reload(); };
+        }
+        // `true`: a script that fails to load is only seen this way. The wait lets the app draw its own message first.
+        window.addEventListener('error', function () { setTimeout(show, 300); }, true);
+        window.addEventListener('unhandledrejection', function () { setTimeout(show, 300); });
+        setTimeout(show, 20000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

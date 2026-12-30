@@ -3,6 +3,7 @@ import { pool, isDbReady } from '../db.js';
 import { createAiClient } from '../services/scripts/aiClient.js';
 import { SEES_IMAGES, WATCHES_VIDEO } from '../services/scripts/aiProviders.js';
 import { parseVideoReport, preUploadPrompt, publishedReportPrompt } from '../services/scripts/aiPrompts.js';
+import { VISIBLE } from '../services/scripts/store.js';
 import { VIDEO_PLATFORMS, baselineFor, collectPublishedMetrics, loadAccount, syncForReport } from '../services/videoAnalysis.js';
 
 /**
@@ -181,7 +182,7 @@ export function createVideoAiRouter(authenticateToken, { env = process.env, fetc
       let script = null;
       const scriptId = asId(b.scriptId);
       if (scriptId) {
-        const { rows } = await pool.query('SELECT title, notes FROM scripts WHERE id = $1 AND user_id = $2', [scriptId, userId]);
+        const { rows } = await pool.query(`SELECT title, notes FROM scripts WHERE id = $1 AND user_id = $2 AND ${VISIBLE}`, [scriptId, userId]);
         if (rows[0]) script = { title: rows[0].title, planned_voiceover: text(rows[0].notes, 6000) };
       }
       const baselines = {};

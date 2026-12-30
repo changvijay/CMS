@@ -5,7 +5,7 @@ import { loadPolicyEvents } from './policyEvents.js';
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const NOT_AVAILABLE = { status: 'not_available', note: 'Meta does not share this with other apps. Check Account Status in the app.' };
 const item = (reasons, otherwise, note = null) => ({ status: reasons.length ? 'issue' : otherwise, reasons, ...(note && !reasons.length ? { note } : {}) });
-const reason = (e) => ({ type: e.event_type, message: e.message, permalink: e.permalink, since: e.event_time });
+const reason = (e) => ({ type: e.event_type, message: e.message, permalink: e.permalink, since: e.event_time, ...(e.details?.title ? { content_title: e.details.title } : {}) });
 
 const epoch = (v) => (typeof v === 'number' ? v * 1000 : new Date(v).getTime());
 /** Restrictions still in force. */
@@ -28,7 +28,9 @@ export function pageHealth({ integrity, policy, events, now = Date.now() }) {
   if (known && integrity.status === 'suspended' && !restrictions.length) restrictions.push({ type: 'suspended', message: 'Meta suspended this Page.', since: null });
 
   const messaging = restrictions.filter((r) => String(r.type).startsWith('page_messaging'));
-  if (policy.status !== 'ok') messaging.push({ type: `messenger_${policy.status}`, message: policy.reason, since: policy.since });
+  // Meta never withdraws a warning, so an old one stops counting; a block counts until it is lifted.
+  const oldWarning = policy.status === 'warning' && now - new Date(policy.since).getTime() >= RECENT_MS;
+  if (policy.status !== 'ok' && !oldWarning) messaging.push({ type: `messenger_${policy.status}`, message: policy.reason, since: policy.since });
   const content = open.filter((e) => e.source === 'facebook_feed').map(reason);
   const otherwise = known ? 'ok' : 'unknown';
   return {

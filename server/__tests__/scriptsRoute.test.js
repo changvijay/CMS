@@ -17,7 +17,7 @@ const query = vi.fn(async (sql, params = []) => {
     db.settings = { user_id: params[0], providers: JSON.parse(params[1]), active_provider: params[2], action_prefs: {}, active_niche_id: null };
     return { rows: [] };
   }
-  if (sql.includes('FROM scripts s WHERE')) return { rows: [{ n: 0 }] };
+  if (sql.startsWith('SELECT COUNT(*)::int AS n FROM scripts s WHERE')) return { rows: [{ n: 0 }] };
   if (sql.includes('FROM scripts s LEFT JOIN')) return { rows: [] };
   if (sql.startsWith('DELETE FROM script_todos WHERE id')) return { rowCount: 0 };
   if (sql.startsWith('SELECT 1 FROM script_folders')) return { rows: params[0] === '5' && params[1] === 1 ? [{}] : [] };
@@ -58,6 +58,20 @@ describe('scripts routes', () => {
     for (const q of db.queries) expect(q.params[0]).toBe(1);
     expect(db.queries[0].params).toContain('%50\\%\\_off%');
     expect(db.queries[1].sql).toContain('ORDER BY s.deadline ASC NULLS LAST, s.modified_at DESC');
+  });
+
+  it('never reads, changes or deletes a script that is not approved yet', async () => {
+    const parts = ['dashboard', 'folders', 'board', 'items', 'script', 'calendar'].map((name) => ({ name, id: '5', from: '2026-12-01', to: '2026-12-31' }));
+    for (const [m, p, b] of [['GET', '/scripts/items'], ['GET', '/scripts/items/5'], ['PATCH', '/scripts/items/5', { title: 'x' }], ['DELETE', '/scripts/items/5'], ['POST', '/scripts/items/bulk-delete', { ids: ['5'] }],
+      ['POST', '/scripts/items/bulk-move', { ids: ['5'], folder_id: null }], ['GET', '/scripts/folders'], ['GET', '/scripts/folders/5'], ['GET', '/scripts/dashboard'], ['GET', '/scripts/calendar?from=2026-12-01&to=2026-12-31'],
+      ['POST', '/scripts/open', { parts }]]) await call(m, p, b);
+    await fetch(`http://127.0.0.1:${server.address().port}/api/scripts/export.xlsx`);
+    const touching = db.queries.map((q) => q.sql).filter((sql) => /(FROM|JOIN|UPDATE) scripts\b/.test(sql));
+    expect(touching.length).toBeGreaterThan(20);
+    for (const sql of touching) {
+      const reads = sql.match(/(FROM|JOIN|UPDATE) scripts\b/g).length;
+      expect(sql.match(/approved_status = 'approved'/g)?.length ?? 0, sql).toBe(reads);
+    }
   });
 
   it('leaves completed scripts out of the open list', async () => {
@@ -111,6 +125,37 @@ describe('scripts routes', () => {
     await call('GET', '/scripts/items?folder=5');
     expect(db.queries[0].sql).toContain('s.folder_id = $2');
     expect(db.queries[0].params).toEqual([1, '5']);
+  });
+
+  it('answers several parts in one request, in order, each scoped to the user', async () => {
+    const res = await call('POST', '/scripts/open', { today: '2026-12-27', parts: [
+      { name: 'board', folder: 'none' }, { name: 'calendar', from: '2026-11-29', to: '2027-01-02' }, { name: 'calendar', from: '2026-01-01', to: '2026-12-31' }, { name: 'todos' }, { name: 'script', id: '9' },
+    ] });
+    expect(res.status).toBe(200);
+    expect(res.body.parts[0].data).toMatchObject({ archived: 0, columns: { not_started: { total: 0 }, completed: { total: 0 } } });
+    expect(res.body.parts[1].data).toEqual({ scripts: [], todos: [] });
+    expect(res.body.parts[2]).toEqual({ error: 'Give a from/to range of up to 62 days.' });
+    expect(res.body.parts[3].data).toEqual([]);
+    expect(res.body.parts[4]).toEqual({ error: 'Script not found.' });
+    for (const q of db.queries) expect(q.params).toContain(1);
+  });
+
+  it('sends web lists only titles, 20 at a time and without archived scripts, while the old endpoints keep the full text', async () => {
+    const old = "(s.status = 'completed' AND s.modified_at < NOW() - INTERVAL '7 days')";
+    const sqlOf = async (part) => { db.queries = []; await call('POST', '/scripts/open', { parts: [part] }); return db.queries.at(-1).sql; };
+    const list = await sqlOf({ name: 'items', status: 'completed' });
+    expect(list).toContain(`NOT ${old}`);
+    expect(list).toMatch(/LIMIT 20 OFFSET 0/);
+    expect(list).not.toMatch(/s\.notes|s\.reference|category/);
+    expect(await sqlOf({ name: 'items', status: 'archived' })).not.toContain(`NOT ${old}`);
+    db.queries = [];
+    await call('GET', '/scripts/items');
+    expect(db.queries.at(-1).sql).toMatch(/s\.notes,\s+s\.reference/);
+    expect(db.queries.at(-1).sql).not.toContain(old);
+  });
+
+  it('refuses unknown or too many parts', async () => {
+    for (const parts of [undefined, [], [{ name: 'constructor' }], [null], Array(26).fill({ name: 'todos' })]) expect((await call('POST', '/scripts/open', { parts })).status).toBe(400);
   });
 
   it('rejects a script in someone else\'s folder', async () => {

@@ -12,6 +12,9 @@ export const pageLoaders = {
   profile: () => import('./components/Profile'),
   automation: () => import('./components/Automation'),
   videoAi: () => import('./components/videoAi/VideoAiHome'),
+  health: () => import('./components/HealthPage'),
+  agencies: () => import('./components/AgencyAdmin'),
+  agency: () => import('./components/agency/AgencyApp'),
   videoAiReport: () => import('./components/videoAi/AnalysisPage'),
 };
 
@@ -25,6 +28,8 @@ const ROUTE_PAGE: Record<string, keyof typeof pageLoaders> = {
   '/scripts': 'scripts',
   '/accounts': 'accounts',
   '/profile': 'profile',
+  '/agencies': 'agencies',
+  '/health': 'health',
   '/automation': 'automation',
   '/analysis': 'videoAi',
 };

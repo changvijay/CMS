@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { AccountCard, MetricDelta, OverviewPlatform } from '../../services/api';
 import { Sparkline } from '../charts/KpiCard';
 import { formatCompact, formatPercent } from '../charts/viz';
+import { useShowChanges } from './showChanges';
 
 interface Kpi {
   key: string;
@@ -55,11 +56,12 @@ function Delta({ delta }: { delta?: MetricDelta }) {
 }
 
 export function AccountCards({ cards, days }: { cards: AccountCard[]; days: number }) {
+  const showChanges = useShowChanges();
   if (cards.length === 0) return null;
   return (
     <section aria-labelledby="account-cards-title">
       <h3 id="account-cards-title" className="ws-section-title">Each account at a glance</h3>
-      <p className="ws-sub">The main numbers for every connected account on its own, for the last {days} days, with the change from the {days} days before.</p>
+      <p className="ws-sub">The main numbers for every connected account on its own, for the last {days} days{showChanges && `, with the change from the ${days} days before`}.</p>
       <ul className="account-cards">
         {cards.map((c) => (
           <li key={`${c.platform}-${c.id}`} className={`account-card platform-${c.platform}`}>
@@ -79,7 +81,7 @@ export function AccountCards({ cards, days }: { cards: AccountCard[]; days: numb
                     <div key={k.key}>
                       <dt>{k.label}</dt>
                       <dd>{k.format === 'pct' ? formatPercent(c.totals[k.key]) : formatCompact(c.totals[k.key])}</dd>
-                      <span className="account-kpi-delta"><Delta delta={c.deltas[k.key]} /></span>
+                      {showChanges && <span className="account-kpi-delta"><Delta delta={c.deltas[k.key]} /></span>}
                     </div>
                   ))}
                 </dl>

@@ -47,11 +47,8 @@
     th { color: var(--ink); background: var(--soft); font-weight: 600; }
     tr:last-child td { border-bottom: 0; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
-    .mascot-bubble p { margin: 0; font-size: 13.5px; line-height: 1.6; }
-    .mascot-cta { font-size: 12.5px; font-weight: 600; text-decoration: none; }
     footer div { max-width: 760px; margin: 0 auto; padding: 20px 16px; }
   </style>
-  <script type="module" src="/src/privacy/main.ts"></script>
 </head>
 <body>
   <header class="top">
@@ -188,52 +185,5 @@
 
   <footer><div>© 2026 CMS Analytics Studio · A product of <a href="https://changtechs.com/">Chang IT Solution</a> · <a href="/support/">Support</a></div></footer>
 
-  <div class="mascot" id="mascot" data-mood="happy" hidden>
-    <div class="mascot-fig">
-      <div class="mascot-bubble" role="status" aria-live="polite">
-        <p></p>
-        <a class="mascot-cta" href="/" hidden><span>See CMS Analytics Studio</span> <span aria-hidden="true">→</span></a>
-      </div>
-      <button class="mascot-btn" type="button" aria-label="Pixel, the studio mascot. Press for a tip">
-        <svg class="pixel" viewBox="0 0 120 100" aria-hidden="true" focusable="false">
-            <g class="pixel-act">
-              <g class="pixel-bob">
-                <g class="pixel-ear pixel-ear-l"><path d="M32 34 C16 31 7 48 10 68 C12 80 23 81 27 70 C29 60 31 48 36 40 Z" /></g>
-                <g class="pixel-ear pixel-ear-r"><path d="M88 34 C104 31 113 48 110 68 C108 80 97 81 93 70 C91 60 89 48 84 40 Z" /></g>
-                <g class="pixel-head">
-                  <line class="pixel-stalk" x1="60" y1="25" x2="60" y2="13" />
-                  <circle class="pixel-bulb" cx="60" cy="9" r="5" />
-                  <rect class="pixel-skull" x="20" y="24" width="80" height="72" rx="24" />
-                  <rect class="pixel-screen" x="30" y="37" width="60" height="44" rx="14" />
-                  <g class="pixel-eyes">
-                    <g class="v e-open"><rect x="41" y="49" width="8" height="12" rx="4" /><rect x="71" y="49" width="8" height="12" rx="4" /></g>
-                    <g class="v e-happy"><path d="M39 58 q6 -8 12 0" /><path d="M69 58 q6 -8 12 0" /></g>
-                    <g class="v e-closed"><path d="M39 55 q6 5 12 0" /><path d="M69 55 q6 5 12 0" /></g>
-                    <g class="v e-wow"><circle class="ring" cx="45" cy="55" r="6" /><circle class="ring" cx="75" cy="55" r="6" /><circle cx="45" cy="55" r="2.2" /><circle cx="75" cy="55" r="2.2" /></g>
-                    <g class="v e-star">
-                      <polygon points="45,49 46.5,52.9 50.7,53.2 47.5,55.8 48.5,59.9 45,57.6 41.5,59.9 42.5,55.8 39.3,53.2 43.5,52.9" />
-                      <polygon points="75,49 76.5,52.9 80.7,53.2 77.5,55.8 78.5,59.9 75,57.6 71.5,59.9 72.5,55.8 69.3,53.2 73.5,52.9" />
-                    </g>
-                    <g class="v e-dizzy"><path d="M41 51 l8 8 M49 51 l-8 8" /><path d="M71 51 l8 8 M79 51 l-8 8" /></g>
-                    <g class="v e-heart">
-                      <path d="M45 60 C38 55 39 49 42.5 49.5 C44 49.7 45 51 45 52 C45 51 46 49.7 47.5 49.5 C51 49 52 55 45 60 Z" />
-                      <path d="M75 60 C68 55 69 49 72.5 49.5 C74 49.7 75 51 75 52 C75 51 76 49.7 77.5 49.5 C81 49 82 55 75 60 Z" />
-                    </g>
-                  </g>
-                  <path class="v m-smile" d="M54 70 q6 5 12 0" />
-                  <path class="v m-open" d="M53 68 q7 10 14 0 Z" />
-                  <circle class="v m-o" cx="60" cy="71" r="3.2" />
-                  <path class="v m-flat" d="M55 71 h10" />
-                  <path class="v m-wavy" d="M53 71 q3.5 -3 7 0 q3.5 3 7 0" />
-                  <g class="v blush"><ellipse cx="37" cy="68" rx="4" ry="2.5" /><ellipse cx="83" cy="68" rx="4" ry="2.5" /></g>
-                </g>
-                <g class="v zzz"><text x="94" y="24">z</text><text x="103" y="13">z</text></g>
-                <g class="v qmark"><text x="70" y="14">?</text></g>
-              </g>
-            </g>
-          </svg>
-      </button>
-    </div>
-  </div>
 </body>
 </html>

@@ -56,6 +56,12 @@ describe('buildInsights', () => {
     expect(buildInsights('instagram', h, [])[0]).toMatchObject({ tone: 'bad', title: 'Reach is slowing down' });
   });
 
+  it('compares nothing with the period before when changes are hidden', () => {
+    const out = buildInsights('instagram', history(), [], false);
+    expect(out[0]).toMatchObject({ tone: 'neutral', title: expect.stringContaining('Engagement rate is 7') });
+    expect(JSON.stringify(out)).not.toMatch(/growing|slowing|previous|earlier|before|points/);
+  });
+
   it('uses the plural verb for views', () => {
     const h = history({ primary_metric: 'views', deltas: { ...history().deltas, views: { current: 2000, previous: 1000, change_pct: 100 } } });
     expect(buildInsights('youtube', h, [])[0].title).toBe('Views are growing');

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { prefetchPage } from '../pageLoaders';
-import type { User } from '../services/api';
+import { isOwner, seesHealth, type User } from '../services/api';
 import './Navbar.css';
 
 interface NavbarProps {
@@ -144,6 +144,18 @@ export const Navbar: React.FC<NavbarProps> = ({ user, onLogout }) => {
               <IconScript />
               <span>Scripts</span>
             </NavLink>
+            {seesHealth(user) && (
+              <NavLink to="/health" onMouseEnter={() => prefetchPage('/health')} onFocus={() => prefetchPage('/health')} className={({ isActive }) => `platform-tab ${isActive ? 'active' : ''}`}>
+                <IconHealth />
+                <span>Health</span>
+              </NavLink>
+            )}
+            {isOwner(user) && (
+              <NavLink to="/agencies" onMouseEnter={() => prefetchPage('/agencies')} onFocus={() => prefetchPage('/agencies')} className={({ isActive }) => `platform-tab ${isActive ? 'active' : ''}`}>
+                <IconAgency />
+                <span>Agencies</span>
+              </NavLink>
+            )}
           </div>
         </nav>
 
@@ -167,6 +179,21 @@ function IconScript() {
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
       <path d="M14 2v6h6" />
       <path d="M8 13h8M8 17h5" />
+    </svg>
+  );
+}
+function IconHealth() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M22 12h-4l-3 8L9 4l-3 8H2" />
+    </svg>
+  );
+}
+function IconAgency() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="7" width="20" height="14" rx="2" />
+      <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20" />
     </svg>
   );
 }

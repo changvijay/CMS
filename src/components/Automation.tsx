@@ -9,6 +9,7 @@ import {
 import { errorMessage } from '../utils/errors';
 import '../assets/css/workspace.css';
 import { MAX_MESSAGE_BYTES, byteLength, parseKeywords, previewMessage } from './workspace/automationPreview';
+import { AutoDmCounts } from './workspace/AutoDmCounts';
 import { LiveBlock, Modal, Panel } from './workspace/ui';
 import { useLive, type LiveState } from './workspace/useLive';
 
@@ -352,7 +353,7 @@ function Rules({ token, accounts, tick, onChanged, prefill, onPrefillUsed }: { t
               <div className="viz-table-wrap tall">
                 <table className="viz-table rules-table">
                   <thead>
-                    <tr><th>On</th><th>Rule</th><th>Applies to</th><th>When they write</th><th>Where</th><th>Reply we send</th><th>Sent</th><th><span className="sr-only">Actions</span></th></tr>
+                    <tr><th>On</th><th>Rule</th><th>Applies to</th><th>When they write</th><th>Where</th><th>Reply we send</th><th title="In the last 90 days">Sent (90 days)</th><th><span className="sr-only">Actions</span></th></tr>
                   </thead>
                   <tbody>
                     {shown.map((r) => (
@@ -540,6 +541,7 @@ export default function Automation({ token }: { token: string }) {
               </div>
             ) : (
               <>
+                <AutoDmCounts token={token} />
                 <Rules token={token} accounts={accounts} tick={tick} onChanged={() => setTick((t) => t + 1)} prefill={prefill} onPrefillUsed={() => setParams({}, { replace: true })} />
                 {tool && (
                   <Modal title="Automation tools" onClose={closeTool} tabs={TOOLS} activeTab={tool} onTab={(id) => setTool(id as Tool)}>

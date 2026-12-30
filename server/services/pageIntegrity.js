@@ -15,7 +15,7 @@ export async function refreshPageIntegrity(pool, page, { timeoutMs = 15000, get 
     await pool.query(
       `INSERT INTO page_integrity_status (page_id, last_error) VALUES ($1, $2)
        ON CONFLICT (page_id) DO UPDATE SET last_error = EXCLUDED.last_error, updated_at = NOW()`, [page.page_id, message]);
-    return { error: message };
+    return { error: message, code: r.error?.code };
   }
   const status = String(body.status).toLowerCase().slice(0, 20);
   const violations = list(body.violations);

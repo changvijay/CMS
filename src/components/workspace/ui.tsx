@@ -85,7 +85,7 @@ export function Modal({ title, onClose, tabs, activeTab, onTab, children }: {
     const opener = document.activeElement as HTMLElement | null;
     const scrollY = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    dialog.current?.focus();
+    if (!dialog.current?.contains(opener)) dialog.current?.focus(); // unless a field in it took the focus already
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     document.addEventListener('keydown', onKey);
     return () => {

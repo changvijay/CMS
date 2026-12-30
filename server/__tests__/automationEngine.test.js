@@ -162,6 +162,14 @@ describe('reel-wise and post-wise rules', () => {
     ]);
   });
 
+  it('keeps a DM that went out as sent when saving its details fails', async () => {
+    const db = fakeDb();
+    const save = db.finishEvent;
+    db.finishEvent = async (id, patch) => { if (patch.messageId) throw new Error('value too long'); return save(id, patch); };
+    await processPayload(dmPayload('link', 'long-id'), { db, sender: fakeSender() });
+    expect(db.events[0].status).toBe('sent');
+  });
+
   it('stays quiet on content no rule covers', async () => {
     const db = fakeDb([rules[3]]);
     const sender = fakeSender();

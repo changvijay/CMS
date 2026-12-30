@@ -661,3 +661,259 @@ CREATE INDEX IF NOT EXISTS idx_facebook_pages_page ON facebook_pages (page_id);
 -- Set when the person removed our app; nothing is synced or sent for the account until it is connected again
 ALTER TABLE facebook_pages ADD COLUMN IF NOT EXISTS deauthorized_at TIMESTAMPTZ;
 ALTER TABLE instagram_accounts ADD COLUMN IF NOT EXISTS deauthorized_at TIMESTAMPTZ;
+
+-- ---------------------------------------------------------------------------
+-- Agencies: a separate, view-only login that sees the account health of the CMS users mapped to it
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS agencies (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,              -- the login, always lower case
+    password_hash VARCHAR(255) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Which CMS users' accounts an agency can see. Only the owner (user 1) edits this.
+CREATE TABLE IF NOT EXISTS agency_users (
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (agency_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agency_users_user ON agency_users (user_id);
+-- Single accounts an agency unmapped from itself. It can't undo that; the owner deletes the row to give the account back.
+CREATE TABLE IF NOT EXISTS agency_unmapped_accounts (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    platform VARCHAR(20) NOT NULL,
+    source_id VARCHAR(100) NOT NULL,                 -- as in account_daily_checks, so connecting the account again doesn't bring it back
+    name VARCHAR(255),
+    unmapped_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (agency_id, platform, source_id)
+);
+
+-- The morning check: one row per account per day. source_id is the Facebook Page id or the Instagram user id, as in
+-- account_health_events. The flags are attention | clear | unchecked | not_applicable. Rows are kept for 30 days.
+CREATE TABLE IF NOT EXISTS account_daily_checks (
+    platform VARCHAR(20) NOT NULL,
+    source_id VARCHAR(100) NOT NULL,
+    check_date DATE NOT NULL,                        -- the day in India
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    features VARCHAR(20) NOT NULL,
+    removed_content VARCHAR(20) NOT NULL,
+    recommendations VARCHAR(20) NOT NULL,
+    reasons JSONB NOT NULL DEFAULT '[]'::jsonb,      -- the problems found, in words
+    numbers JSONB NOT NULL DEFAULT '{}'::jsonb,      -- followers, posts, reach and the rest of what was read
+    error VARCHAR(20),                               -- connection | temporary; NULL = the account could be read
+    PRIMARY KEY (platform, source_id, check_date)
+);
+
+-- ---------------------------------------------------------------------------
+-- Agency teams: employees with their own login, the producer of each client, and the approval of scripts
+-- ---------------------------------------------------------------------------
+-- The agency's own login is its admin. Members are never deleted, only made inactive, so their work keeps its author.
+CREATE TABLE IF NOT EXISTS agency_members (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    employee_no INTEGER NOT NULL,                    -- counts up per agency, shown as EMP-001
+    full_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,              -- the login, always lower case; never the same as an agency's
+    password_hash VARCHAR(255) NOT NULL,
+    phone VARCHAR(20) NOT NULL DEFAULT '',
+    role VARCHAR(12) NOT NULL CHECK (role IN ('producer', 'writer', 'cameraman', 'finance')),
+    employment_type VARCHAR(12) NOT NULL DEFAULT 'internal' CHECK (employment_type IN ('internal', 'outsourced')),
+    joining_date DATE,
+    producer_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,
+    skills VARCHAR(500) NOT NULL DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (agency_id, employee_no),
+    CHECK (role <> 'producer' OR producer_id IS NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_agency_members_producer ON agency_members (producer_id);
+-- The finance role came later: tables from before it get the wider check, once.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'agency_members'::regclass AND conname = 'agency_members_role_check' AND pg_get_constraintdef(oid) NOT LIKE '%finance%') THEN
+        ALTER TABLE agency_members DROP CONSTRAINT agency_members_role_check,
+            ADD CONSTRAINT agency_members_role_check CHECK (role IN ('producer', 'writer', 'cameraman', 'finance'));
+    END IF;
+END $$;
+-- The one producer who looks after a client; empty = only the admin does.
+ALTER TABLE agency_users ADD COLUMN IF NOT EXISTS producer_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL;
+
+-- Picks the drawing on their card; empty = not chosen yet. No photos are stored.
+ALTER TABLE agency_members ADD COLUMN IF NOT EXISTS gender VARCHAR(6) CHECK (gender IN ('female', 'male'));
+ALTER TABLE agency_users ADD COLUMN IF NOT EXISTS gender VARCHAR(6) CHECK (gender IN ('female', 'male'));
+
+-- What the admin lets the client see in their own CMS and app; off until turned on (server/services/clientAccess.js).
+ALTER TABLE agency_users ADD COLUMN IF NOT EXISTS see_health BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE agency_users ADD COLUMN IF NOT EXISTS see_changes BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- What the team writes about an employee (member_id) or a client (user_id). Clients never read these.
+CREATE TABLE IF NOT EXISTS agency_notes (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    member_id BIGINT REFERENCES agency_members(id) ON DELETE CASCADE,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    author_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,    -- NULL = the admin
+    person VARCHAR(100) NOT NULL,
+    text TEXT NOT NULL,
+    shown BOOLEAN NOT NULL DEFAULT FALSE,            -- a remark the employee may read
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((member_id IS NULL) <> (user_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_agency_notes_member ON agency_notes (member_id, id) WHERE member_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_agency_notes_user ON agency_notes (agency_id, user_id, id) WHERE user_id IS NOT NULL;
+
+-- Only approved scripts exist for the client. What a client writes, and everything from before this column, is approved.
+ALTER TABLE scripts ADD COLUMN IF NOT EXISTS approved_status VARCHAR(12) NOT NULL DEFAULT 'approved'
+    CHECK (approved_status IN ('draft', 'in_review', 'changes', 'approved'));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_scripts_approved ON scripts (id, approved_status);
+CREATE INDEX IF NOT EXISTS idx_scripts_unapproved ON scripts (user_id) WHERE approved_status <> 'approved';
+
+-- Who works on a script. The second foreign key keeps approved_status the same as in scripts by itself.
+CREATE TABLE IF NOT EXISTS script_assignments (
+    id BIGSERIAL PRIMARY KEY,
+    script_id BIGINT NOT NULL UNIQUE,
+    approved_status VARCHAR(12) NOT NULL,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,       -- the client
+    producer_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,
+    writer_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,
+    cameraman_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (script_id, approved_status) REFERENCES scripts(id, approved_status) ON UPDATE CASCADE ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_script_assignments_writer ON script_assignments (writer_id);
+
+-- Every step of a script's approval, with the feedback.
+CREATE TABLE IF NOT EXISTS script_reviews (
+    id BIGSERIAL PRIMARY KEY,
+    script_id BIGINT NOT NULL REFERENCES scripts(id) ON DELETE CASCADE,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    member_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,    -- NULL = the admin
+    person VARCHAR(100) NOT NULL,
+    action VARCHAR(12) NOT NULL CHECK (action IN ('submitted', 'approved', 'changes')),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_script_reviews_script ON script_reviews (script_id, id);
+
+-- Money of the agency's clients, in whole rupees. Only the admin and Finance read these (server/services/agencyFinance.js).
+-- `received` is a list of {"amount": 12000, "date": "2026-12-03"}; together never more than `amount`.
+CREATE TABLE IF NOT EXISTS client_payments (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,       -- the client
+    month DATE NOT NULL CHECK (EXTRACT(DAY FROM month) = 1),              -- the month that is paid for
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    received JSONB NOT NULL DEFAULT '[]',
+    created_by VARCHAR(100) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (agency_id, user_id, month)
+);
+-- One per script. When the client deletes the script, the record stays with its title.
+CREATE TABLE IF NOT EXISTS script_payments (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,       -- the client
+    script_id BIGINT REFERENCES scripts(id) ON DELETE SET NULL,
+    title VARCHAR(200) NOT NULL,
+    amount INTEGER CHECK (amount > 0),               -- what the client pays; NULL = not entered
+    received JSONB NOT NULL DEFAULT '[]',
+    created_by VARCHAR(100) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (agency_id, script_id)
+);
+CREATE INDEX IF NOT EXISTS idx_script_payments_user ON script_payments (agency_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_script_payments_script ON script_payments (script_id);
+
+-- What the agency spent, day by day. For a script, for a client, or for neither (rent). Never shown to the team or a client.
+CREATE TABLE IF NOT EXISTS agency_expenses (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,                -- the client; NULL = general
+    script_id BIGINT REFERENCES scripts(id) ON DELETE SET NULL,
+    title VARCHAR(200),                              -- the script's, kept for when the client deletes it
+    spent_on DATE NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    what VARCHAR(12) NOT NULL CHECK (what IN ('travel', 'studio', 'food', 'equipment', 'other')),
+    note VARCHAR(500) NOT NULL DEFAULT '',
+    created_by VARCHAR(100) NOT NULL,
+    updated_by VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_agency_expenses_day ON agency_expenses (agency_id, spent_on);
+CREATE INDEX IF NOT EXISTS idx_agency_expenses_user ON agency_expenses (agency_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_agency_expenses_script ON agency_expenses (script_id);
+-- Before this table a script had one spent amount. Moves it over, once.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'script_payments' AND column_name = 'spent') THEN
+    INSERT INTO agency_expenses (agency_id, user_id, script_id, title, spent_on, amount, what, note, created_by, updated_by)
+      SELECT agency_id, user_id, script_id, title, COALESCE(spent_on, created_at::date), spent, 'other', note, created_by, updated_by FROM script_payments WHERE spent > 0;
+    DELETE FROM script_payments WHERE amount IS NULL AND received = '[]' AND (spent > 0 OR note = '');
+    ALTER TABLE script_payments DROP COLUMN spent, DROP COLUMN spent_on;
+    IF EXISTS (SELECT 1 FROM script_payments WHERE note <> '') THEN RAISE NOTICE 'script_payments.note keeps earlier finance notes'; ELSE ALTER TABLE script_payments DROP COLUMN note; END IF;
+  END IF;
+END $$;
+
+-- Shoots: one visit of a cameraman to a client, for any number of approved scripts. Never deleted, only cancelled.
+CREATE TABLE IF NOT EXISTS agency_shoots (
+    id BIGSERIAL PRIMARY KEY,
+    agency_id BIGINT NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,       -- the client
+    cameraman_id BIGINT REFERENCES agency_members(id) ON DELETE SET NULL,
+    shoot_date DATE NOT NULL,
+    start_time TIME,
+    place VARCHAR(300) NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',                  -- from the producer to the cameraman
+    status VARCHAR(12) NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
+    footage_links TEXT[] NOT NULL DEFAULT '{}',      -- links only; the app never stores footage
+    remarks TEXT NOT NULL DEFAULT '',                -- from the cameraman after the shoot
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_agency_shoots_user ON agency_shoots (agency_id, user_id, shoot_date);
+CREATE INDEX IF NOT EXISTS idx_agency_shoots_cameraman ON agency_shoots (cameraman_id, shoot_date);
+
+CREATE TABLE IF NOT EXISTS agency_shoot_scripts (
+    shoot_id BIGINT NOT NULL REFERENCES agency_shoots(id) ON DELETE CASCADE,
+    script_id BIGINT NOT NULL REFERENCES scripts(id) ON DELETE CASCADE,
+    PRIMARY KEY (shoot_id, script_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agency_shoot_scripts_script ON agency_shoot_scripts (script_id);
+
+-- ---------------------------------------------------------------------------
+-- Auto DM counts, and room for Instagram's long message ids
+-- ---------------------------------------------------------------------------
+-- Instagram's message ids are longer than 120 letters. Saving one failed after the DM had gone out, so it was marked failed.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'automation_events'
+              AND column_name = 'message_id' AND data_type <> 'text') THEN
+    ALTER TABLE automation_events ALTER COLUMN message_id TYPE TEXT, ALTER COLUMN event_key TYPE TEXT, ALTER COLUMN comment_id TYPE TEXT;
+  END IF;
+END $$;
+UPDATE automation_events SET status = 'sent', error_code = NULL, error_message = NULL, note = 'Sent. The first save failed because the message id was too long.'
+ WHERE status = 'failed' AND error_code = 500 AND error_message = 'value too long for type character varying(120)';
+
+-- One row per Instagram account per month (India time), kept for 12 months (server/services/autoDmCounts.js).
+CREATE TABLE IF NOT EXISTS auto_dm_months (
+    account_id BIGINT NOT NULL REFERENCES instagram_accounts(id) ON DELETE CASCADE,
+    month DATE NOT NULL CHECK (EXTRACT(DAY FROM month) = 1),
+    sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (account_id, month)
+);

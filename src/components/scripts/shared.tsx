@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarBlank, CaretDown, CheckCircle, Info, WarningCircle, X } from '@phosphor-icons/react';
-import type { ScriptCategory, ScriptGoal, ScriptStatus } from '../../services/scriptsApi';
+import type { ScriptGoal, ScriptStatus } from '../../services/scriptsApi';
 import { STATUSES, STATUS_LABEL, deadlineLabel, goalPercent, goalTone, isOverdue, type ConfirmEvent, type ToastEvent } from './util';
 
 export function StatusDot({ status }: { status: ScriptStatus }) {
@@ -16,19 +16,6 @@ export function StatusSelect({ value, onChange, disabled, label = 'Status' }: { 
         {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
       </select>
       <CaretDown size={12} weight="bold" aria-hidden="true" />
-    </span>
-  );
-}
-
-export function CategoryChips({ ids, categories, max = 3 }: { ids: string[]; categories: ScriptCategory[]; max?: number }) {
-  const shown = categories.filter((c) => ids.includes(c.id));
-  if (!shown.length) return null;
-  return (
-    <span className="sv-cats">
-      {shown.slice(0, max).map((c) => (
-        <span key={c.id} className="sv-cat" style={{ ['--cat' as string]: c.color }}>{c.name}</span>
-      ))}
-      {shown.length > max && <span className="sv-cat sv-cat-more">+{shown.length - max}</span>}
     </span>
   );
 }
@@ -66,17 +53,6 @@ export function GoalBar({ goal }: { goal: ScriptGoal }) {
     <div className={`sv-bar sv-bar-${goalTone(goal)}`} role="progressbar" aria-valuemin={0} aria-valuemax={goal.target_value} aria-valuenow={goal.current_progress} aria-label={goal.title}>
       <span style={{ transform: `scaleX(${goalPercent(goal)})` }} />
     </div>
-  );
-}
-
-export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
-  if (pages <= 1) return null;
-  return (
-    <nav className="sv-pager" aria-label="Pages">
-      <button type="button" className="sv-btn sv-btn-ghost" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
-      <span className="caption-2">Page {page} of {pages}</span>
-      <button type="button" className="sv-btn sv-btn-ghost" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
-    </nav>
   );
 }
 

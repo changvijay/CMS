@@ -10,8 +10,8 @@ export interface Insight {
 
 const rateFromTotals = totalsEngagementRate;
 
-/** Plain-language takeaways, ordered by usefulness. At most six. */
-export function buildInsights(platform: Platform, history: HistoryResponse, media: StoredMedia[]): Insight[] {
+/** Plain-language takeaways, ordered by usefulness. At most six. Without `showChanges`, nothing is compared with the period before. */
+export function buildInsights(platform: Platform, history: HistoryResponse, media: StoredMedia[], showChanges = true): Insight[] {
   const out: Insight[] = [];
   const primary = history.primary_metric;
   const label = metricLabel(platform, primary);
@@ -19,7 +19,7 @@ export function buildInsights(platform: Platform, history: HistoryResponse, medi
   const verb = primary === 'views' || primary === 'impressions' ? 'are' : 'is';
 
   const d = history.deltas[primary];
-  if (d && d.change_pct !== null) {
+  if (showChanges && d && d.change_pct !== null) {
     const pct = d.change_pct;
     out.push({
       tone: pct >= 5 ? 'good' : pct <= -5 ? 'bad' : 'neutral',
@@ -30,7 +30,9 @@ export function buildInsights(platform: Platform, history: HistoryResponse, medi
 
   const rate = rateFromTotals(history.totals);
   const prevRate = rateFromTotals(Object.fromEntries(Object.entries(history.deltas).map(([k, v]) => [k, v.previous])));
-  if (rate !== null) {
+  if (rate !== null && !showChanges) {
+    out.push({ tone: 'neutral', title: `Engagement rate is ${rate}%`, text: 'Likes, comments, saves, shares and clicks as a share of views.' });
+  } else if (rate !== null) {
     const diff = prevRate !== null ? Math.round((rate - prevRate) * 10) / 10 : null;
     out.push({
       tone: diff === null || Math.abs(diff) < 0.3 ? 'neutral' : diff > 0 ? 'good' : 'bad',

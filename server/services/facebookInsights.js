@@ -287,13 +287,13 @@ export async function loadFacebookDaily(page, since, until, { live = false, past
 const sumCol = (rows, c) => rows.reduce((a, r) => a + (Number(r[c]) || 0), 0);
 const hasCol = (rows, c) => rows.some((r) => r[c] !== null && r[c] !== undefined);
 
-/** Everything the daily view needs: rows, totals, deltas against the period before, and the breakdowns. */
-export async function buildDailyReport(page, since, until, { live = false } = {}) {
+/** Everything the daily view needs: rows, totals, deltas against the period before (empty without `changes`), and the breakdowns. */
+export async function buildDailyReport(page, since, until, { live = false, changes = true } = {}) {
   const prev = previousRange(since, until);
   const [current, previous] = await Promise.all([
     loadFacebookDaily(page, since, until, { live }),
     // The comparison period is a nice-to-have: if Facebook refuses it (too old), show no deltas.
-    loadFacebookDaily(page, prev.since, prev.until, { live, past: true }).catch(() => null),
+    changes ? loadFacebookDaily(page, prev.since, prev.until, { live, past: true }).catch(() => null) : null,
   ]);
   // One row per day of the range, so charts have no gaps (days Facebook skipped count as nothing happened).
   const byDate = new Map(current.rows.map((r) => [r.metric_date, r]));
@@ -332,7 +332,7 @@ export async function buildDailyReport(page, since, until, { live = false } = {}
     metrics: Object.fromEntries(keys.map((k) => [k, BY_KEY[k].names[0]])),
     unavailable,
     totals,
-    deltas: deltasOf(totals, previousTotals),
+    deltas: changes ? deltasOf(totals, previousTotals) : {},
     breakdowns: {
       reactions: Object.keys(reactions).length || hasCol(current.rows, 'reactions') ? reactions : null,
       views_by_audience: hasCol(current.rows, 'views_followers') ? { followers: sumCol(current.rows, 'views_followers'), non_followers: sumCol(current.rows, 'views_non_followers') } : null,

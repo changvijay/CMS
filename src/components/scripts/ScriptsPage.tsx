@@ -1,5 +1,5 @@
 import { NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CheckSquare, GearSix, House, NotePencil, Plus, Target } from '@phosphor-icons/react';
+import { ArrowsClockwise, CheckSquare, GearSix, House, NotePencil, Plus, Target } from '@phosphor-icons/react';
 import type { User } from '../../services/api';
 import '../../assets/css/workspace.css';
 import './scripts.css';
@@ -13,6 +13,7 @@ const Todos = lazy(() => import('./Todos'));
 const Goals = lazy(() => import('./Goals'));
 const ScriptsSettings = lazy(() => import('./ScriptsSettings'));
 import { FeedbackHost } from './shared';
+import { refreshScripts } from './util';
 
 const TABS = [
   { id: 'dashboard', label: 'Home', icon: House },
@@ -50,6 +51,7 @@ export default function ScriptsPage({ token, user }: { token: string; user: User
                 </NavLink>
               ))}
             </nav>
+            <button type="button" className="sv-btn sv-btn-ghost sv-push sv-refresh" onClick={refreshScripts} aria-label="Refresh" title="Load the latest scripts"><ArrowsClockwise size={16} aria-hidden="true" /> <span>Refresh</span></button>
             <button type="button" className="sv-btn sv-btn-primary sv-top-cta" onClick={() => navigate(inFolder ? `/scripts/library/new?folder=${inFolder}` : '/scripts/library/new')}>
               <Plus size={16} weight="bold" aria-hidden="true" /> New script
             </button>

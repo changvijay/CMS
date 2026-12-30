@@ -4,6 +4,7 @@ import { buildOverview } from '../routes/insights.js';
 import { loadPlatformHistory, loadStoredMedia, nextManualSyncAt, runManualSync } from '../routes/history.js';
 import { checkedRange } from '../routes/facebookInsights.js';
 import { buildDailyReport } from '../services/facebookInsights.js';
+import { loadAccess } from '../services/clientAccess.js';
 import { lastNightlyRun } from '../jobs/snapshot.js';
 import { createFolder, createScript, getScriptById, listFolders, listScripts, updateScript } from '../services/scripts/store.js';
 import { SCRIPT_STATUSES } from '../services/scripts/validation.js';
@@ -120,7 +121,7 @@ export function registerTools(server, user, guard) {
 
   tool('get_overview', {
     title: 'Overview across platforms',
-    description: 'Views, interactions and net new followers per platform and combined, change against the previous period, the daily views series, per-account cards, top content and short insights.',
+    description: 'Views, interactions and net new followers per platform and combined, change against the previous period (when the user may see it), the daily views series, per-account cards, top content and short insights.',
     inputSchema: strict({ days }),
   }, async ({ days: n = 30 }) => {
     const data = await buildOverview(userId, { ...storedRange(n), live: false });
@@ -129,7 +130,7 @@ export function registerTools(server, user, guard) {
 
   tool('get_platform_history', {
     title: 'Daily history of one account',
-    description: 'Daily metrics of one Instagram, YouTube or LinkedIn account with totals, change against the previous period, unusual days, a 7-day forecast and the best weekday. For Facebook use get_facebook_insights.',
+    description: 'Daily metrics of one Instagram, YouTube or LinkedIn account with totals, change against the previous period (when the user may see it), unusual days, a 7-day forecast and the best weekday. For Facebook use get_facebook_insights.',
     inputSchema: strict({ platform: platformNoFb, account_id: accountId, days }),
   }, async ({ platform, account_id: wanted, days: n = 30 }) => {
     const account = await ownAccount(userId, platform, wanted);
@@ -153,13 +154,14 @@ export function registerTools(server, user, guard) {
 
   tool('get_facebook_insights', {
     title: 'Facebook Page daily insights',
-    description: 'Daily views, engagements, follows and reactions of one Facebook Page with totals and change against the previous period.',
+    description: 'Daily views, engagements, follows and reactions of one Facebook Page with totals and change against the previous period (when the user may see it).',
     inputSchema: strict({ account_id: accountId, days }),
   }, async ({ account_id: wanted, days: n = 30 }) => {
     const page = await ownPage(userId, wanted);
     if (!page) return toolError('No Facebook Page is connected.');
     const { since, until } = checkedRange(storedRange(n));
-    return ok({ page: { id: String(page.id), name: page.name }, ...(await buildDailyReport(page, since, until, { live: false })) });
+    const { changes } = await loadAccess(userId);
+    return ok({ page: { id: String(page.id), name: page.name }, ...(await buildDailyReport(page, since, until, { live: false, changes })) });
   });
 
   tool('get_sync_status', {

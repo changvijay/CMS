@@ -8,7 +8,7 @@ import {
 } from '../services/scripts/validation.js';
 import { applyGoalChanges, goalLinkChanges } from '../services/scripts/goalProgress.js';
 import {
-  SCRIPT_SELECT, asId, checkLinks, createFolder, createScript, folderSelect, getFolder, getScript, insertScript, listFolders, listScripts,
+  LIST_PAGE, VISIBLE, SCRIPT_ROW_SELECT, SCRIPT_SELECT, asId, checkLinks, createFolder, createScript, folderSelect, getFolder, getScript, insertImported, insertScript, listFolders, listScripts, loadBoard, loadCalendar,
   ownedFolder, setCategories, updateScript, withTx,
 } from '../services/scripts/store.js';
 import { PROVIDER_META, isKnownModel, isProviderKey } from '../services/scripts/aiProviders.js';
@@ -94,7 +94,7 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   });
 
   const deleteScripts = async (userId, ids) => withTx(async (db) => {
-    const { rows } = await db.query('DELETE FROM scripts WHERE user_id = $1 AND id = ANY($2::bigint[]) RETURNING goal_id', [userId, ids]);
+    const { rows } = await db.query(`DELETE FROM scripts WHERE user_id = $1 AND id = ANY($2::bigint[]) AND ${VISIBLE} RETURNING goal_id`, [userId, ids]);
     for (const r of rows) await applyGoalChanges(db, userId, goalLinkChanges(r.goal_id, null));
     return rows.length;
   });
@@ -129,7 +129,7 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
       if (req.body?.folder_id && !folderId) return bad(res, ['Folder is not valid.']);
       if (!(await ownedFolder(pool, userId, folderId))) return bad(res, ['Folder not found.']);
       const { rowCount } = await pool.query(
-        'UPDATE scripts SET folder_id = $3, modified_at = NOW() WHERE user_id = $1 AND id = ANY($2::bigint[])', [userId, ids, folderId]);
+        `UPDATE scripts SET folder_id = $3, modified_at = NOW() WHERE user_id = $1 AND id = ANY($2::bigint[]) AND ${VISIBLE}`, [userId, ids, folderId]);
       res.json({ moved: rowCount });
     } catch (err) {
       fail(res, err, 'Failed to move the scripts.');
@@ -193,7 +193,8 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
         if (!rows.length) return null;
         let deletedScripts = 0;
         if (withScripts) {
-          const gone = await db.query('DELETE FROM scripts WHERE user_id = $1 AND folder_id = $2 RETURNING goal_id', [userId, req.params.id]);
+          // The agency's unapproved ones stay, without a folder: the person doesn't know about them.
+          const gone = await db.query(`DELETE FROM scripts WHERE user_id = $1 AND folder_id = $2 AND ${VISIBLE} RETURNING goal_id`, [userId, req.params.id]);
           for (const r of gone.rows) await applyGoalChanges(db, userId, goalLinkChanges(r.goal_id, null));
           deletedScripts = gone.rows.length;
         }
@@ -277,10 +278,11 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   });
 
   // ---------------------------------------------------------------- goals
+  const listGoals = async (userId) => (await pool.query(`${GOAL_SELECT} WHERE user_id = $1 ORDER BY completed, created_at DESC`, [userId])).rows;
+
   router.get('/scripts/goals', async (req, res) => {
     try {
-      const { rows } = await pool.query(`${GOAL_SELECT} WHERE user_id = $1 ORDER BY completed, created_at DESC`, [req.user.userId]);
-      res.json({ goals: rows });
+      res.json({ goals: await listGoals(req.user.userId) });
     } catch (err) {
       fail(res, err, 'Failed to load goals.');
     }
@@ -343,10 +345,11 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   });
 
   // ---------------------------------------------------------------- to-dos
+  const listTodos = async (userId) => (await pool.query(`${TODO_SELECT} WHERE user_id = $1 ORDER BY created_at DESC`, [userId])).rows;
+
   router.get('/scripts/todos', async (req, res) => {
     try {
-      const { rows } = await pool.query(`${TODO_SELECT} WHERE user_id = $1 ORDER BY created_at DESC`, [req.user.userId]);
-      res.json({ todos: rows });
+      res.json({ todos: await listTodos(req.user.userId) });
     } catch (err) {
       fail(res, err, 'Failed to load to-dos.');
     }
@@ -404,52 +407,96 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
   });
 
   // ---------------------------------------------------------------- dashboard & calendar
+  /** `short` is for the web; the mobile app reads whole scripts. */
+  const loadDashboard = async (userId, today, short = false) => {
+    const weekEnd = addDays(today, 7);
+    const [counts, goals, due, recent] = await Promise.all([
+      pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE}) AS scripts_total,
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE} AND status = 'completed') AS scripts_done,
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE} AND status = 'in_progress') AS scripts_in_progress,
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE} AND status <> 'completed' AND deadline < $2) AS scripts_overdue,
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE} AND status <> 'completed' AND deadline >= $2 AND deadline <= $3) AS scripts_due_week,
+           (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1) AS todos_total,
+           (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND completed) AS todos_done,
+           (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND NOT completed AND due_date < $2) AS todos_overdue,
+           (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND NOT completed AND priority = 'high') AS todos_high,
+           (SELECT COUNT(*)::int FROM script_niches WHERE user_id = $1) AS niches_total,
+           (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND ${VISIBLE} AND status = 'not_started') AS scripts_not_started,
+           (SELECT COUNT(*)::int FROM script_folders WHERE user_id = $1) AS folders_total,
+           (SELECT COUNT(*)::int FROM script_goals WHERE user_id = $1) AS goals_total,
+           (SELECT COUNT(*)::int FROM script_goals WHERE user_id = $1 AND completed) AS goals_done`,
+        [userId, today, weekEnd]),
+      pool.query(`${GOAL_SELECT} WHERE user_id = $1 AND NOT completed ORDER BY created_at DESC LIMIT 3`, [userId]),
+      pool.query(`${short ? SCRIPT_ROW_SELECT : SCRIPT_SELECT} WHERE s.user_id = $1 AND s.${VISIBLE} AND s.status <> 'completed' AND s.deadline >= $2 AND s.deadline <= $3 GROUP BY s.id ORDER BY s.deadline, s.id LIMIT 3`, [userId, today, weekEnd]),
+      pool.query(`${short ? SCRIPT_ROW_SELECT : SCRIPT_SELECT} WHERE s.user_id = $1 AND s.${VISIBLE} GROUP BY s.id ORDER BY s.modified_at DESC, s.id DESC LIMIT 3`, [userId]),
+    ]);
+    return { today, counts: counts.rows[0], goals: goals.rows, due_this_week: due.rows, recent: recent.rows };
+  };
+
   router.get('/scripts/dashboard', async (req, res) => {
     try {
-      const userId = req.user.userId;
-      const today = todayFrom(req);
-      const weekEnd = addDays(today, 7);
-      const [counts, goals, due, recent] = await Promise.all([
-        pool.query(
-          `SELECT
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1) AS scripts_total,
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND status = 'completed') AS scripts_done,
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND status = 'in_progress') AS scripts_in_progress,
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND status <> 'completed' AND deadline < $2) AS scripts_overdue,
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND status <> 'completed' AND deadline >= $2 AND deadline <= $3) AS scripts_due_week,
-             (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1) AS todos_total,
-             (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND completed) AS todos_done,
-             (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND NOT completed AND due_date < $2) AS todos_overdue,
-             (SELECT COUNT(*)::int FROM script_todos WHERE user_id = $1 AND NOT completed AND priority = 'high') AS todos_high,
-             (SELECT COUNT(*)::int FROM script_niches WHERE user_id = $1) AS niches_total,
-             (SELECT COUNT(*)::int FROM scripts WHERE user_id = $1 AND status = 'not_started') AS scripts_not_started,
-             (SELECT COUNT(*)::int FROM script_folders WHERE user_id = $1) AS folders_total,
-             (SELECT COUNT(*)::int FROM script_goals WHERE user_id = $1) AS goals_total,
-             (SELECT COUNT(*)::int FROM script_goals WHERE user_id = $1 AND completed) AS goals_done`,
-          [userId, today, weekEnd]),
-        pool.query(`${GOAL_SELECT} WHERE user_id = $1 AND NOT completed ORDER BY created_at DESC LIMIT 3`, [userId]),
-        pool.query(`${SCRIPT_SELECT} WHERE s.user_id = $1 AND s.status <> 'completed' AND s.deadline >= $2 AND s.deadline <= $3 GROUP BY s.id ORDER BY s.deadline, s.id LIMIT 3`, [userId, today, weekEnd]),
-        pool.query(`${SCRIPT_SELECT} WHERE s.user_id = $1 GROUP BY s.id ORDER BY s.modified_at DESC, s.id DESC LIMIT 3`, [userId]),
-      ]);
-      res.json({ today, counts: counts.rows[0], goals: goals.rows, due_this_week: due.rows, recent: recent.rows });
+      res.json(await loadDashboard(req.user.userId, todayFrom(req)));
     } catch (err) {
       fail(res, err, 'Failed to load the dashboard.');
     }
   });
 
+  /** { from, to } when both are dates at most 62 days apart, else null. */
+  const calendarRange = (input) => {
+    const from = normaliseDate(input.from);
+    const to = normaliseDate(input.to);
+    return from && to && from <= to && addDays(from, 62) >= to ? { from, to } : null;
+  };
+
   router.get('/scripts/calendar', async (req, res) => {
     try {
-      const from = normaliseDate(req.query.from);
-      const to = normaliseDate(req.query.to);
-      if (!from || !to || from > to || addDays(from, 62) < to) return bad(res, ['Give a from/to range of up to 62 days.']);
-      const [scripts, todos] = await Promise.all([
-        pool.query(`${SCRIPT_SELECT} WHERE s.user_id = $1 AND s.deadline BETWEEN $2 AND $3 GROUP BY s.id ORDER BY s.deadline, s.title`, [req.user.userId, from, to]),
-        pool.query(`${TODO_SELECT} WHERE user_id = $1 AND due_date BETWEEN $2 AND $3 ORDER BY due_date, completed, text`, [req.user.userId, from, to]),
-      ]);
-      res.json({ scripts: scripts.rows.map(({ notes: _notes, ...s }) => s), todos: todos.rows });
+      const range = calendarRange(req.query);
+      if (!range) return bad(res, ['Give a from/to range of up to 62 days.']);
+      res.json(await loadCalendar(req.user.userId, range.from, range.to));
     } catch (err) {
       fail(res, err, 'Failed to load the calendar.');
     }
+  });
+
+  // ---------------------------------------------------------------- everything a web page needs, in one request
+  const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+  const PARTS = {
+    dashboard: (userId, _p, today) => loadDashboard(userId, today, true),
+    calendar: (userId, p) => {
+      const range = calendarRange(p) ?? refuse('Give a from/to range of up to 62 days.');
+      return loadCalendar(userId, range.from, range.to, { short: true });
+    },
+    folders: async (userId, _p, today) => ({ ...(await listFolders(userId, today)), colors: CATEGORY_COLORS }),
+    categories: async (userId) => ({ categories: await listCategories(userId), colors: CATEGORY_COLORS }),
+    goals: listGoals,
+    todos: listTodos,
+    niches: (userId) => listNiches(userId),
+    ai: async (userId) => (await aiState(userId)).view,
+    script: async (userId, p) => (asId(p.id) && await getScript(pool, userId, p.id)) || Promise.reject(Object.assign(new Error('Script not found.'), { status: 404 })),
+    board: (userId, { q, category, folder }) => loadBoard(userId, { q, category, folder }),
+    // status 'archived': the scripts completed over a week ago, which every other list leaves out.
+    items: (userId, { q, status, category, folder, page }) => listScripts(userId, { q, status, category, folder, page, pageSize: LIST_PAGE, archived: status === 'archived', short: true }),
+  };
+  const MAX_PARTS = 25;
+
+  /** Body { today, parts: [{ name, ... }] }. Answers { parts: [{ data } | { error }] } in the same order, so one failing part doesn't blank the page. */
+  router.post('/scripts/open', async (req, res) => {
+    const parts = req.body?.parts;
+    if (!Array.isArray(parts) || !parts.length || parts.length > MAX_PARTS || !parts.every((p) => Object.hasOwn(PARTS, String(p?.name)))) return bad(res, ['Ask for 1 to 25 known parts.']);
+    const today = todayFrom(req);
+    res.json({
+      parts: await Promise.all(parts.map(async (p) => {
+        try {
+          return { data: await PARTS[p.name](req.user.userId, p, today) };
+        } catch (err) {
+          if (err?.status && err.status < 500) return { error: err.message };
+          console.error(`Failed to load ${p.name} for Scripts:`, err?.message ?? err);
+          return { error: 'Could not load this. Try again.' };
+        }
+      })),
+    });
   });
 
   // ---------------------------------------------------------------- AI settings & keys
@@ -769,7 +816,7 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
              LEFT JOIN script_goals g ON g.id = s.goal_id
              LEFT JOIN script_category_links l ON l.script_id = s.id
              LEFT JOIN script_categories c ON c.id = l.category_id
-            WHERE s.user_id = $1 AND s.folder_id = $2 GROUP BY s.id, g.title ORDER BY s.created_at`, [userId, folder.id, folder.name]);
+            WHERE s.user_id = $1 AND s.${VISIBLE} AND s.folder_id = $2 GROUP BY s.id, g.title ORDER BY s.created_at`, [userId, folder.id, folder.name]);
         return sendXlsx(res, await buildExport({ scripts: rows }), `${fileSafe(folder.name)}_${stampNow()}.xlsx`);
       }
       const [scripts, todos, goals] = await Promise.all([
@@ -781,7 +828,7 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
              LEFT JOIN script_folders f ON f.id = s.folder_id
              LEFT JOIN script_category_links l ON l.script_id = s.id
              LEFT JOIN script_categories c ON c.id = l.category_id
-            WHERE s.user_id = $1 GROUP BY s.id, g.title, f.name ORDER BY f.name NULLS FIRST, s.modified_at DESC`, [userId]),
+            WHERE s.user_id = $1 AND s.${VISIBLE} GROUP BY s.id, g.title, f.name ORDER BY f.name NULLS FIRST, s.modified_at DESC`, [userId]),
         pool.query(`${TODO_SELECT} WHERE user_id = $1 ORDER BY created_at`, [userId]),
         pool.query(`${GOAL_SELECT} WHERE user_id = $1 ORDER BY created_at`, [userId]),
       ]);
@@ -811,24 +858,11 @@ export function createScriptsRouter(authenticateToken, { env = process.env, fetc
       if (into === null) return res.status(404).json({ error: 'Folder not found.' });
       const { categories, goals, folders } = await lookups(userId);
       const { rows: existing } = await pool.query(
-        'SELECT s.title, f.name AS folder FROM scripts s LEFT JOIN script_folders f ON f.id = s.folder_id WHERE s.user_id = $1', [userId]);
+        `SELECT s.title, f.name AS folder FROM scripts s LEFT JOIN script_folders f ON f.id = s.folder_id WHERE s.user_id = $1 AND s.${VISIBLE}`, [userId]);
       const parsed = await parseImport(req.body, { existing, categories, goals, folders, intoFolder: into?.name ?? null });
       const summary = { count: parsed.rows.length, errors: parsed.errors.slice(0, 10), error_count: parsed.errors.length, warnings: parsed.warnings.slice(0, 20), warning_count: parsed.warnings.length };
       if (parsed.errors.length || req.query.commit !== '1') return res.status(parsed.errors.length ? 400 : 200).json({ ...summary, imported: 0, ...(parsed.errors.length ? { error: parsed.errors[0] } : {}) });
-      const imported = await withTx(async (db) => {
-        // Folders named in the file that don't exist yet are created first.
-        const folderIds = new Map(folders.map((f) => [f.name.toLowerCase(), String(f.id)]));
-        for (const name of parsed.newFolders) {
-          const { rows } = await db.query(
-            `INSERT INTO script_folders (user_id, name) VALUES ($1, $2)
-             ON CONFLICT (user_id, lower(name)) DO UPDATE SET updated_at = NOW() RETURNING id`, [userId, name]);
-          folderIds.set(name.toLowerCase(), String(rows[0].id));
-        }
-        for (const row of parsed.rows) {
-          await insertScript(db, userId, { ...row, folder_id: row.folder_name ? folderIds.get(row.folder_name.toLowerCase()) ?? null : null });
-        }
-        return parsed.rows.length;
-      });
+      const imported = await withTx((db) => insertImported(db, userId, { ...parsed, folders }));
       res.json({ ...summary, imported });
     } catch (err) {
       fail(res, err, 'Failed to import the file.');

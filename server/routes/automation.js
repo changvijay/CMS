@@ -1,14 +1,16 @@
 import express from 'express';
-import { pool, isDbReady, getInstagramAccountsByUserId } from '../db.js';
+import { findUserById, pool, isDbReady, getInstagramAccountsByUserId } from '../db.js';
 import { describeMedia, pickRule, renderMessage, validateRule } from '../services/automationMatcher.js';
 import { igGet } from '../services/instagramApi.js';
+import { countsForAllUsers, countsForUser } from '../services/autoDmCounts.js';
+import { isOwner } from '../services/clientAccess.js';
 import { checkToken, getSubscriptions, subscribeAccount } from '../services/instagramMessaging.js';
 
 const WEBHOOK_FIELDS = 'comments,messages';
 const RULE_FIELDS = ['name', 'is_active', 'triggers', 'keywords', 'match_type', 'scope', 'media_id', 'media_label', 'media_permalink', 'reply_text', 'link_url', 'comment_reply_text', 'disclose_automation', 'cooldown_hours'];
 const MEDIA_PICKER_FIELDS = 'id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp';
 
-/** A user's auto-reply rules with their account name and how many replies each has sent. */
+/** A user's auto-reply rules with their account name and how many replies each has sent in the kept log (90 days). */
 export async function listRules(userId, db = pool) {
   const { rows } = await db.query(
     `SELECT r.*, a.page_name AS account_name,
@@ -42,6 +44,8 @@ const toError = (e) => ({ code: e?.code ?? 500, message: e?.message ?? 'Unknown 
 export function createAutomationRouter(authenticateToken, { env = process.env } = {}) {
   const router = express.Router();
   router.use('/automation', authenticateToken, (req, res, next) => (isDbReady() ? next() : res.status(503).json({ error: 'Database is not connected.' })));
+
+  const ownerAsks = async (req) => isOwner(await findUserById(req.user.userId));
 
   const ownedAccount = async (userId, accountId) => (await getInstagramAccountsByUserId(userId)).find((a) => String(a.id) === String(accountId)) ?? null;
 
@@ -108,6 +112,26 @@ export function createAutomationRouter(authenticateToken, { env = process.env } 
     const result = await igGet(account, 'me/media', { fields: MEDIA_PICKER_FIELDS, limit: 50 });
     if (result.error) return res.status(result.error.code >= 400 && result.error.code < 600 ? result.error.code : 502).json({ error_details: toError(result.error) });
     res.json({ media: (result.data?.data ?? []).map(describeMedia).filter((m) => m.type !== 'story') });
+  });
+
+  // Auto DMs per account per month. `owner` tells the page to offer the view of every user.
+  router.get('/automation/months', async (req, res) => {
+    try {
+      res.json({ ...(await countsForUser(pool, req.user.userId)), owner: await ownerAsks(req) });
+    } catch (error) {
+      console.error('Auto DM counts error:', error.message);
+      res.status(500).json({ error: 'Failed to load the auto DM counts.' });
+    }
+  });
+
+  router.get('/automation/months/users', async (req, res) => {
+    try {
+      if (!(await ownerAsks(req))) return res.status(404).json({ error: 'Not found.' });
+      res.json(await countsForAllUsers(pool));
+    } catch (error) {
+      console.error('Auto DM counts error:', error.message);
+      res.status(500).json({ error: 'Failed to load the auto DM counts.' });
+    }
   });
 
   router.get('/automation/log', async (req, res) => {

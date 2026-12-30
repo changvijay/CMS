@@ -93,6 +93,7 @@ export async function processPayload(payload, { db, sender, dryRun = false, now 
     }
 
     let eventId = null;
+    let outcome = null;
     try {
       const account = await db.getAccountByIgId(event.igAccountId);
       if (!account) {
@@ -140,7 +141,7 @@ export async function processPayload(payload, { db, sender, dryRun = false, now 
         continue;
       }
 
-      const outcome = await deliver({ rule, account, event, sender, random });
+      outcome = await deliver({ rule, account, event, sender, random });
       await db.finishEvent(eventId, {
         ...outcome, keywordMatched, commentId: event.commentId,
         retryAt: outcome.status === 'queued' ? new Date(now + RETRY_DELAY_MS) : null,
@@ -148,7 +149,11 @@ export async function processPayload(payload, { db, sender, dryRun = false, now 
       results.push({ ...base, status: outcome.status, ruleId: rule.id, ...(outcome.errorCode ? { error: { code: outcome.errorCode, message: outcome.errorMessage } } : {}) });
     } catch (err) {
       if (eventId !== null) {
-        await db.finishEvent(eventId, { status: 'failed', errorCode: 500, errorMessage: err.message }).catch(() => {});
+        // The reply may already be out. Then it stays "sent", so it is counted and nobody gets it twice.
+        const sent = outcome?.status === 'sent';
+        await db.finishEvent(eventId, sent
+          ? { status: 'sent', messageText: outcome.messageText, publicReplyText: outcome.publicReplyText, note: `Sent, but its details could not be saved: ${err.message}` }
+          : { status: 'failed', errorCode: 500, errorMessage: err.message }).catch(() => {});
       }
       results.push({ ...base, status: 'failed', error: { code: 500, message: err.message } });
     }

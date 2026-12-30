@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Login } from './components/Login';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
+import { UpdateBar } from './components/UpdateBar';
 import { pageLoaders } from './pageLoaders';
 const PlatformPage = lazy(pageLoaders.platform);
 const Overview = lazy(pageLoaders.overview);
@@ -15,8 +16,12 @@ const FacebookPage = lazy(pageLoaders.facebook);
 const ScriptsPage = lazy(pageLoaders.scripts);
 const VideoAiHome = lazy(pageLoaders.videoAi);
 const AnalysisPage = lazy(pageLoaders.videoAiReport);
-import { getCurrentUser, type User } from './services/api';
-import { clearLiveCache, hydrateLiveCache } from './components/workspace/useLive';
+const AgencyAdmin = lazy(pageLoaders.agencies);
+const HealthPage = lazy(pageLoaders.health);
+const AgencyApp = lazy(pageLoaders.agency);
+import { getCurrentUser, isOwner, seesHealth, type User } from './services/api';
+import { clearLiveCache, dropLiveCache, hydrateLiveCache } from './components/workspace/useLive';
+import { ShowChanges } from './components/workspace/showChanges';
 import { clearSession, getAccessToken, logoutSession, onTokenChange, saveSession } from './services/client';
 import './App.css';
 import { PageSkeleton } from './components/Skeleton';
@@ -92,6 +97,8 @@ function MainApp() {
         // getCurrentUser refreshes an expired access token by itself (apiFetch).
         const currentUser = await getCurrentUser(stored);
         await hydrateLiveCache(currentUser.id);
+        // Numbers saved on this device were made for what the user could see then.
+        if (readCachedUser()?.access?.changes !== currentUser.access?.changes) dropLiveCache('overview:', 'history:', 'fb:');
         writeCachedUser(currentUser);
         setUser(currentUser);
       } catch (err) {
@@ -153,6 +160,7 @@ function MainApp() {
   }
 
   return (
+    <ShowChanges value={user.access?.changes ?? true}>
     <div className="app-root">
       <Navbar user={user} onLogout={handleLogout} />
       {/* A crash in one page shows an error there instead of a blank screen; moving to another page clears it. */}
@@ -234,6 +242,24 @@ function MainApp() {
             </Suspense>
           }
         />
+        {isOwner(user) && (
+          <Route
+            path="/agencies"
+            element={
+              <Suspense fallback={<PageSkeleton />}>
+                <AgencyAdmin token={token} />
+              </Suspense>
+            }
+          />
+        )}
+        <Route
+          path="/health/*"
+          element={seesHealth(user) ? (
+            <Suspense fallback={<PageSkeleton />}>
+              <HealthPage token={token} />
+            </Suspense>
+          ) : <Navigate to="/overview" replace />}
+        />
         <Route path="/trends" element={<Navigate to="/instagram" replace />} />
         <Route path="/trends/:platform" element={<TrendsRedirect />} />
         <Route
@@ -250,15 +276,23 @@ function MainApp() {
       </ErrorBoundary>
       <Footer />
     </div>
+    </ShowChanges>
   );
+}
+
+/** /agency has its own login and never touches the CMS session. */
+function Site() {
+  const { pathname } = useLocation();
+  return /^\/agency(\/|$)/.test(pathname) ? <Suspense fallback={<PageSkeleton />}><AgencyApp /></Suspense> : <MainApp />;
 }
 
 export default function App() {
   return (
     <BrowserRouter>
       <ErrorBoundary>
-        <MainApp />
+        <Site />
       </ErrorBoundary>
+      <UpdateBar />
     </BrowserRouter>
   );
 }

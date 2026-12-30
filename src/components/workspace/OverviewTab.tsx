@@ -9,14 +9,16 @@ import { buildInsights } from './insights';
 import { Panel, StatTiles } from './ui';
 import { reelScorecard, storyScorecard } from './strategy';
 import { totalsEngagementRate } from './content';
+import { useShowChanges } from './showChanges';
 
 const rate = totalsEngagementRate;
 
 export function OverviewTab({ platform, history, media }: { platform: Platform; history: HistoryResponse; media: StoredMedia[] }) {
+  const showChanges = useShowChanges();
   const metrics = PLATFORM_METRICS[platform];
   const [metric, setMetric] = useState(history.primary_metric);
   const [showForecast, setShowForecast] = useState(true);
-  const insights = useMemo(() => buildInsights(platform, history, media), [platform, history, media]);
+  const insights = useMemo(() => buildInsights(platform, history, media, showChanges), [platform, history, media, showChanges]);
   const reels = useMemo(() => reelScorecard(media), [media]);
   const stories = useMemo(() => storyScorecard(media), [media]);
   const shownKeys = new Set(KPI_KEYS[platform]);
@@ -92,7 +94,7 @@ export function OverviewTab({ platform, history, media }: { platform: Platform; 
       )}
 
       {more.length > 0 && (
-        <Panel title="More numbers" sub="Everything else tracked for the selected dates, with the change from the previous period.">
+        <Panel title="More numbers" sub={`Everything else tracked for the selected dates${showChanges ? ', with the change from the previous period' : ''}.`}>
           <dl className="stat-strip">
             {more.map((m) => {
               const d = history.deltas[m.key];
@@ -102,7 +104,7 @@ export function OverviewTab({ platform, history, media }: { platform: Platform; 
                   <dt>{m.label}</dt>
                   <dd>
                     {showValue(m.key, history.totals[m.key])}
-                    {pct !== null && pct !== undefined && <span className={`mini-delta ${((m.lowerIsBetter ? -pct : pct) >= 0) ? 'delta-good' : 'delta-bad'}`}> {pct > 0 ? '▲' : pct < 0 ? '▼' : '■'} {Math.abs(pct)}%</span>}
+                    {showChanges && pct !== null && pct !== undefined && <span className={`mini-delta ${((m.lowerIsBetter ? -pct : pct) >= 0) ? 'delta-good' : 'delta-bad'}`}> {pct > 0 ? '▲' : pct < 0 ? '▼' : '■'} {Math.abs(pct)}%</span>}
                   </dd>
                 </div>
               );

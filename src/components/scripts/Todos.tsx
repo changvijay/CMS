@@ -3,17 +3,16 @@ import { useSearchParams } from 'react-router-dom';
 import { CalendarBlank, CaretDown, Check, ListChecks, MagnifyingGlass, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { clearDoneTodos, deleteTodo, listTodos, localToday, saveTodo, type Priority, type ScriptTodo } from '../../services/scriptsApi';
 import { errorMessage } from '../../utils/errors';
-import { useLive } from '../workspace/useLive';
 import { Modal } from '../workspace/ui';
 import { EmptyState, SkeletonRows } from './shared';
 import {
-  KEY, PRIORITIES, PRIORITY_LABEL, TODO_GROUP_LABEL, confirmDialog, deadlineLabel, isOverdue, refreshScripts, sortTodos, toast, todoGroup, type TodoGroup,
+  PRIORITIES, PRIORITY_LABEL, TODO_GROUP_LABEL, confirmDialog, deadlineLabel, isOverdue, refreshScripts, sortTodos, toast, todoGroup, useScriptsData, type TodoGroup,
 } from './util';
 
 const GROUPS: TodoGroup[] = ['overdue', 'today', 'week', 'later', 'someday'];
 
 export default function Todos({ token }: { token: string }) {
-  const state = useLive(() => listTodos(token), `${KEY}todos`);
+  const state = useScriptsData(() => listTodos(token), 'todos');
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [showDone, setShowDone] = useState(false);

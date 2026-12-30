@@ -48,8 +48,6 @@
     th { color: var(--ink); background: var(--soft); font-weight: 600; }
     tr:last-child td { border-bottom: 0; }
     footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
-    .mascot-bubble p { margin: 0; font-size: 13.5px; line-height: 1.6; }
-    .mascot-cta { font-size: 12.5px; font-weight: 600; text-decoration: none; }
     footer div { max-width: 760px; margin: 0 auto; padding: 20px 16px; }
     .contact-card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; background: var(--accent-soft); border-radius: 16px; padding: 20px 22px; margin: 0 0 8px; }
     .contact-card p { margin: 0; }
@@ -66,7 +64,6 @@
     details > div { padding: 0 0 14px; }
     details > div p:last-child, details > div ul:last-child { margin-bottom: 0; }
   </style>
-  <script type="module" src="/src/support/main.ts"></script>
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I get an account?", "acceptedAnswer": {"@type": "Answer", "text": "Accounts are set up by us. Join the waiting list and we will contact you when your studio is ready."}}, {"@type": "Question", "name": "How do I sign in?", "acceptedAnswer": {"@type": "Answer", "text": "Go to Sign in and type your username or email address and your password. The app uses the same account."}}, {"@type": "Question", "name": "I forgot my password", "acceptedAnswer": {"@type": "Answer", "text": "Email us from the address on your account and we will help you set a new one."}}, {"@type": "Question", "name": "I was signed out", "acceptedAnswer": {"@type": "Answer", "text": "Sessions expire after a while for your security, and signing out on a device ends its session. Sign in again to carry on."}}, {"@type": "Question", "name": "Which accounts can I connect?", "acceptedAnswer": {"@type": "Answer", "text": "Instagram Professional accounts (Business or Creator), Facebook Pages, YouTube channels and LinkedIn company pages. You can connect several of each."}}, {"@type": "Question", "name": "An account stopped updating", "acceptedAnswer": {"@type": "Answer", "text": "Connections renew themselves. If a platform refuses the renewal, open Connected accounts and press Update token or Reconnect."}}, {"@type": "Question", "name": "How do I disconnect an account?", "acceptedAnswer": {"@type": "Answer", "text": "Remove it from the Connected accounts page (in the app: More, then Connected accounts). Its stored statistics and auto-reply rules are deleted with it. You can also remove our access from your Instagram, Facebook, Google or LinkedIn settings."}}, {"@type": "Question", "name": "It says \"No data stored yet for this period\"", "acceptedAnswer": {"@type": "Answer", "text": "Press Update data. After that the account refreshes every night at 2 AM IST, and you can press Update data once an hour to load the latest numbers."}}, {"@type": "Question", "name": "My audience demographics are empty", "acceptedAnswer": {"@type": "Answer", "text": "Instagram only shares demographics and best time to post for accounts with at least 100 followers."}}, {"@type": "Question", "name": "The times look wrong", "acceptedAnswer": {"@type": "Answer", "text": "All times in the studio are India Standard Time (IST)."}}, {"@type": "Question", "name": "Can I export my data?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Every platform has a Data tab with a CSV download, and the Overview page can be printed or saved as a PDF."}}, {"@type": "Question", "name": "A post failed on one platform", "acceptedAnswer": {"@type": "Answer", "text": "On the progress screen, click Retry for that platform, or reopen the post from Your posts and drafts."}}, {"@type": "Question", "name": "A platform tab shows a red number", "acceptedAnswer": {"@type": "Answer", "text": "Each post type needs the right media, for example a Reel needs one video and a Carousel needs 2 to 10 items. Fix the red message and the number disappears."}}, {"@type": "Question", "name": "Can I schedule posts?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Pick a schedule time in the Social Post wizard, or leave it empty to publish right away. Facebook scheduled posts must be 10 minutes to 30 days ahead."}}, {"@type": "Question", "name": "How do auto replies work?", "acceptedAnswer": {"@type": "Answer", "text": "You create a rule with keywords, a message and a link. When someone comments or sends a DM with that keyword, the studio replies automatically. Use Try it to see exactly which reply would be sent; nothing reaches a follower."}}, {"@type": "Question", "name": "Auto replies are not being sent", "acceptedAnswer": {"@type": "Answer", "text": "The Setup check must be all green. If it is not, click Subscribe again. The rule must be switched On. Test it with Try it. Look at Activity for the error code Instagram returned. Instagram limits apply: one private reply per comment within 7 days, and DMs are answered within 24 hours."}}, {"@type": "Question", "name": "How do I delete my account and data?", "acceptedAnswer": {"@type": "Answer", "text": "Email info@changtechs.com from the address on your account with the subject \"Delete my account\". We delete your account, connected accounts, statistics, posts, media and logs within 30 days."}}, {"@type": "Question", "name": "Can I get a copy of my data?", "acceptedAnswer": {"@type": "Answer", "text": "Download any table as CSV from the Data tabs, or email us and we will send you a copy within 30 days."}}, {"@type": "Question", "name": "What do you do with my data?", "acceptedAnswer": {"@type": "Answer", "text": "Your data runs your studio and nothing else: no ads, no trackers, and we never sell it. The privacy policy has the details."}}, {"@type": "Question", "name": "Can I connect an AI agent like Claude or Cursor?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. On My profile, under AI agents (MCP), create a key and copy the setup line for your agent. The agent can read your analytics, posts and scripts. If you allow changes, it can also save drafts, scripts and auto-reply rules (saved switched off). It can never publish, schedule or delete. Revoke the key any time to cut it off."}}]}</script>
 </head>
 <body>
@@ -162,52 +159,5 @@
 
   <footer><div>© 2026 CMS Analytics Studio · A product of <a href="https://changtechs.com/">Chang IT Solution</a> · <a href="/privacy/">Privacy</a> · <a href="/manual/">User manual</a></div></footer>
 
-  <div class="mascot" id="mascot" data-mood="happy" hidden>
-    <div class="mascot-fig">
-      <div class="mascot-bubble" role="status" aria-live="polite">
-        <p></p>
-        <a class="mascot-cta" href="/manual/" hidden><span>Read the user manual</span> <span aria-hidden="true">→</span></a>
-      </div>
-      <button class="mascot-btn" type="button" aria-label="Pixel, the studio mascot. Press for a tip">
-        <svg class="pixel" viewBox="0 0 120 100" aria-hidden="true" focusable="false">
-            <g class="pixel-act">
-              <g class="pixel-bob">
-                <g class="pixel-ear pixel-ear-l"><path d="M32 34 C16 31 7 48 10 68 C12 80 23 81 27 70 C29 60 31 48 36 40 Z" /></g>
-                <g class="pixel-ear pixel-ear-r"><path d="M88 34 C104 31 113 48 110 68 C108 80 97 81 93 70 C91 60 89 48 84 40 Z" /></g>
-                <g class="pixel-head">
-                  <line class="pixel-stalk" x1="60" y1="25" x2="60" y2="13" />
-                  <circle class="pixel-bulb" cx="60" cy="9" r="5" />
-                  <rect class="pixel-skull" x="20" y="24" width="80" height="72" rx="24" />
-                  <rect class="pixel-screen" x="30" y="37" width="60" height="44" rx="14" />
-                  <g class="pixel-eyes">
-                    <g class="v e-open"><rect x="41" y="49" width="8" height="12" rx="4" /><rect x="71" y="49" width="8" height="12" rx="4" /></g>
-                    <g class="v e-happy"><path d="M39 58 q6 -8 12 0" /><path d="M69 58 q6 -8 12 0" /></g>
-                    <g class="v e-closed"><path d="M39 55 q6 5 12 0" /><path d="M69 55 q6 5 12 0" /></g>
-                    <g class="v e-wow"><circle class="ring" cx="45" cy="55" r="6" /><circle class="ring" cx="75" cy="55" r="6" /><circle cx="45" cy="55" r="2.2" /><circle cx="75" cy="55" r="2.2" /></g>
-                    <g class="v e-star">
-                      <polygon points="45,49 46.5,52.9 50.7,53.2 47.5,55.8 48.5,59.9 45,57.6 41.5,59.9 42.5,55.8 39.3,53.2 43.5,52.9" />
-                      <polygon points="75,49 76.5,52.9 80.7,53.2 77.5,55.8 78.5,59.9 75,57.6 71.5,59.9 72.5,55.8 69.3,53.2 73.5,52.9" />
-                    </g>
-                    <g class="v e-dizzy"><path d="M41 51 l8 8 M49 51 l-8 8" /><path d="M71 51 l8 8 M79 51 l-8 8" /></g>
-                    <g class="v e-heart">
-                      <path d="M45 60 C38 55 39 49 42.5 49.5 C44 49.7 45 51 45 52 C45 51 46 49.7 47.5 49.5 C51 49 52 55 45 60 Z" />
-                      <path d="M75 60 C68 55 69 49 72.5 49.5 C74 49.7 75 51 75 52 C75 51 76 49.7 77.5 49.5 C81 49 82 55 75 60 Z" />
-                    </g>
-                  </g>
-                  <path class="v m-smile" d="M54 70 q6 5 12 0" />
-                  <path class="v m-open" d="M53 68 q7 10 14 0 Z" />
-                  <circle class="v m-o" cx="60" cy="71" r="3.2" />
-                  <path class="v m-flat" d="M55 71 h10" />
-                  <path class="v m-wavy" d="M53 71 q3.5 -3 7 0 q3.5 3 7 0" />
-                  <g class="v blush"><ellipse cx="37" cy="68" rx="4" ry="2.5" /><ellipse cx="83" cy="68" rx="4" ry="2.5" /></g>
-                </g>
-                <g class="v zzz"><text x="94" y="24">z</text><text x="103" y="13">z</text></g>
-                <g class="v qmark"><text x="70" y="14">?</text></g>
-              </g>
-            </g>
-          </svg>
-      </button>
-    </div>
-  </div>
 </body>
 </html>

@@ -8,6 +8,7 @@ import { isLinkedInConfigured } from '../services/linkedinAuth.js';
 import { isInstagramConfigured } from './instagram.js';
 import { runTarget, runTargets } from '../services/publishRunner.js';
 import { validateAutoReply, validateTarget } from '../services/publishValidation.js';
+import { FINISHED_POSTS, KEEP_POSTS } from '../services/postCleanup.js';
 
 const ALLOWED_MIME = /^(image\/(jpeg|png|webp|gif|heic)|video\/(mp4|quicktime|webm|x-m4v)|application\/pdf)$/;
 
@@ -19,13 +20,14 @@ const fail = (res, err, fallback) => {
   return res.status(status >= 400 && status < 600 ? status : 500).json({ error: err?.message || fallback });
 };
 
-/** The user's latest 50 posts (drafts, scheduled and published) with each platform's status. */
+/** Every draft and waiting post of the user, and the 30 newest finished ones, with each platform's status. */
 export async function listPosts(userId, db = pool) {
   const { rows } = await db.query(
     `SELECT p.id, p.status, p.schedule_at, p.created_at, p.updated_at, p.wizard_state->'shared'->>'title' AS title,
             COALESCE(json_agg(json_build_object('platform', t.platform, 'status', t.status, 'permalink', t.permalink)) FILTER (WHERE t.id IS NOT NULL), '[]') AS targets
        FROM posts p LEFT JOIN post_targets t ON t.post_id = p.id
-      WHERE p.user_id = $1 GROUP BY p.id ORDER BY p.updated_at DESC LIMIT 50`,
+      WHERE p.user_id = $1 AND p.id NOT IN (SELECT id FROM (${FINISHED_POSTS}) old WHERE old.place > ${KEEP_POSTS})
+      GROUP BY p.id ORDER BY p.updated_at DESC LIMIT 100`,
     [userId]
   );
   return rows;

@@ -42,7 +42,8 @@ const poolConfig = process.env.DATABASE_URL
 let isDbConnected = false;
 let dbLastError = null;
 
-export const pool = new Pool(poolConfig);
+// Opening a connection takes about half a second, so idle ones stay open for 5 minutes instead of pg's 10 seconds.
+export const pool = new Pool({ ...poolConfig, idleTimeoutMillis: 5 * 60 * 1000, keepAlive: true });
 
 // Handle idle pool connection errors gracefully to prevent container crashes on startup.
 // Managed Postgres drops idle connections, so an error here must trigger a reconnect, not a permanent outage.

@@ -4,6 +4,7 @@ import { pickAccount } from '../utils/accounts.js';
 import { buildBestTimeMatrix, computeDeltas, engagementRate, sumMetrics } from '../services/analytics.js';
 import { REPORT_GROUPS, fetchYoutubeBreakdowns, fetchYoutubeChannel } from '../services/youtubeReports.js';
 import { buildAccountCards } from '../services/accountCards.js';
+import { loadAccess } from '../services/clientAccess.js';
 import { loadDaily } from '../services/dailyInsights.js';
 import { loadPrevious, wantsLive } from './history.js';
 import { addDays, daysBetween, resolveRange } from '../utils/dates.js';
@@ -58,6 +59,7 @@ const MEDIA_LEADERBOARD_COLUMNS = 'platform, account_id, media_id, title, media_
 /**
  * Everything the Overview page shows for one user over [since, until]: totals and changes per platform, the daily
  * series, account cards, top content and short insights. Stored days by default; `live` asks the platforms.
+ * Every `deltas` is empty for a client whose agency doesn't show changes.
  */
 export async function buildOverview(userId, { since, until, live = false }) {
   if (since > until) throw Object.assign(new Error('since must be on or before until.'), { status: 400 });
@@ -65,11 +67,12 @@ export async function buildOverview(userId, { since, until, live = false }) {
   const prevUntil = addDays(since, -1);
   const prevSince = addDays(prevUntil, -(span - 1));
 
-  const [igAccounts, ytAccounts, liAccounts, fbPages] = await Promise.all([
+  const [igAccounts, ytAccounts, liAccounts, fbPages, { changes }] = await Promise.all([
     getInstagramAccountsByUserId(userId),
     getYoutubeAccountsByUserId(userId),
     getLinkedInAccountsByUserId(userId),
     getFacebookPagesByUserId(userId),
+    loadAccess(userId),
   ]);
   const igIds = igAccounts.map((a) => Number(a.id));
   const ytIds = ytAccounts.map((a) => Number(a.id));
@@ -80,7 +83,7 @@ export async function buildOverview(userId, { since, until, live = false }) {
   const fbErrors = [];
   const [currentSets, previousSets, media, fbCurrent, fbPrevious] = await Promise.all([
     Promise.all(platforms.map((p) => loadDaily(p, accountsByPlatform[p], since, until, { live }))),
-    Promise.all(platforms.map((p) => loadPrevious(p, accountsByPlatform[p], prevSince, prevUntil))),
+    changes ? Promise.all(platforms.map((p) => loadPrevious(p, accountsByPlatform[p], prevSince, prevUntil))) : platforms.map(() => []),
     // Only content published in the chosen period, so the list changes with the range instead of
     // showing the same all-time winner forever.
     pool.query(
@@ -92,7 +95,7 @@ export async function buildOverview(userId, { since, until, live = false }) {
         ORDER BY platform, account_id, media_id, captured_on DESC`,
       [igIds, ytIds, liIds, fbPages.map((p) => Number(p.id)), since, until]),
     loadFacebookPagesDaily(fbPages, since, until, fbErrors, live),
-    loadFacebookPagesDaily(fbPages, prevSince, prevUntil, null, false, true),
+    changes ? loadFacebookPagesDaily(fbPages, prevSince, prevUntil, null, false, true) : [],
   ]);
   const current = Object.fromEntries(platforms.map((p, i) => [p, currentSets[i].rows]));
   const previousRows = Object.fromEntries(platforms.map((p, i) => [p, previousSets[i]]));
@@ -151,7 +154,7 @@ export async function buildOverview(userId, { since, until, live = false }) {
 
   const insights = [];
   const viewsDelta = computeDeltas(combined, combinedPrev).views;
-  if (viewsDelta.change_pct !== null) {
+  if (changes && viewsDelta.change_pct !== null) {
     insights.push(`Combined views ${viewsDelta.change_pct >= 0 ? 'up' : 'down'} ${Math.abs(viewsDelta.change_pct)}% vs the previous ${span} days.`);
   }
   if (combined.views > 0) {
@@ -177,15 +180,10 @@ export async function buildOverview(userId, { since, until, live = false }) {
     accounts: { instagram: igAccounts.length, youtube: ytAccounts.length, linkedin: liAccounts.length, facebook: fbPages.length },
     coverage: { instagram_days: igRows.length, youtube_days: ytRows.length, linkedin_days: liRows.length, facebook_days: fbRows.length },
     totals: { ...totals, combined },
-    deltas: {
-      instagram: computeDeltas(totals.instagram, previous.instagram),
-      youtube: computeDeltas(totals.youtube, previous.youtube),
-      linkedin: computeDeltas(totals.linkedin, previous.linkedin),
-      facebook: computeDeltas(totals.facebook, previous.facebook),
-      combined: computeDeltas(combined, combinedPrev),
-    },
+    deltas: Object.fromEntries([...ALL.map((p) => [p, totals[p], previous[p]]), ['combined', combined, combinedPrev]]
+      .map(([p, now, before]) => [p, changes ? computeDeltas(now, before) : {}])),
     daily,
-    account_cards: buildAccountCards({ ...accountsByPlatform, facebook: fbPages }, current, previousRows),
+    account_cards: buildAccountCards({ ...accountsByPlatform, facebook: fbPages }, current, previousRows).map((card) => (changes ? card : { ...card, deltas: {} })),
     leaderboard,
     top_by_views,
     insights,
