@@ -913,6 +913,30 @@ export interface AgencyRecord {
 
 export interface MappableUser { id: string; username: string; instagram: number; facebook: number }
 
+export interface WaitlistPerson {
+  id: string;
+  email: string;
+  phone: string;
+  instagram: number;
+  facebook: number;
+  linkedin: number;
+  youtube: number;
+  links: string[];
+  created_at: string;
+  /** When the owner marked them as done; null while waiting. */
+  done_at: string | null;
+}
+
+/** Marks someone on the waiting list as done (archived), or as waiting again. Owner only. */
+export function setWaitlistDone(token: string, id: string, done: boolean): Promise<{ id: string; done_at: string | null }> {
+  return sendJson(token, 'PATCH', `admin/waitlist/${id}`, { done });
+}
+
+/** Everyone who joined the waiting list, newest first. Owner only. */
+export function fetchWaitlist(token: string): Promise<{ people: WaitlistPerson[] }> {
+  return sendJson(token, 'GET', 'admin/waitlist');
+}
+
 export function fetchAgencies(token: string): Promise<{ agencies: AgencyRecord[]; users: MappableUser[] }> {
   return sendJson(token, 'GET', 'admin/agencies');
 }
@@ -1199,6 +1223,25 @@ export function sendOAuthStep(token: string, platform: 'instagram' | 'facebook',
 
 export interface FacebookPage { id: string; page_id: string; name: string; picture_url: string | null; ig_user_id: string | null; created_at: string }
 export const getFacebookPages = (token: string) => publishJson<{ configured: boolean; pages: FacebookPage[] }>(token, 'GET', 'facebook-pages');
+/** Turns on the Page's webhooks for this app. */
+export const subscribeFacebookPage = (token: string, id: string) => publishJson<{ subscribed_fields: string[] }>(token, 'POST', `facebook-pages/${id}/subscribe`);
+export const fetchPageSubscription = (token: string, id: string) => publishJson<{ subscribed: boolean; fields: string[] }>(token, 'GET', `facebook-pages/${id}/subscription`);
+
+/** One comment event from the Page's webhook. */
+export interface PageEvent {
+  id: string;
+  action: 'added' | 'edited' | 'deleted' | 'hidden' | 'shown';
+  comment_id: string;
+  post_id: string | null;
+  is_reply: boolean;
+  from_name: string | null;
+  by_page: boolean;
+  message: string | null;
+  permalink: string | null;
+  event_time: string;
+  received_at: string;
+}
+export const fetchPageEvents = (token: string, id: string) => publishJson<{ events: PageEvent[] }>(token, 'GET', `facebook-pages/${id}/events`);
 export const deleteFacebookPage = (token: string, id: string) => publishJson<void>(token, 'DELETE', `facebook-pages/${id}`);
 
 export interface FacebookTokenResult {

@@ -6,6 +6,7 @@ import { sender, checkToken } from '../services/instagramMessaging.js';
 import { verifySignature } from '../services/webhookEvents.js';
 import { findIgUserId, processPolicyPayload } from '../services/policyEvents.js';
 import { processHealthPayload } from '../services/healthEvents.js';
+import { savePageComments } from '../services/pageComments.js';
 import { refreshPageIntegrityById } from '../services/pageIntegrity.js';
 
 /**
@@ -14,7 +15,8 @@ import { refreshPageIntegrityById } from '../services/pageIntegrity.js';
  * so background work could stall. Duplicates from Meta's retries are absorbed by the event table.
  */
 export function createWebhooksRouter({ env = process.env, processor = processPayload, dbFactory = () => createAutomationDb(pool, { checkToken }), isReady = isDbReady, policyProcessor = (payload) => processPolicyPayload(payload, { pool }),
-  healthProcessor = (payload) => processHealthPayload(payload, { pool, findIgUserId, refresh: (id) => refreshPageIntegrityById(pool, id) }) } = {}) {
+  healthProcessor = (payload) => processHealthPayload(payload, { pool, findIgUserId, refresh: (id) => refreshPageIntegrityById(pool, id) }),
+  commentProcessor = (payload) => savePageComments(payload, pool) } = {}) {
   const router = express.Router();
 
   // One-time handshake when the webhook is saved in the Meta dashboard
@@ -53,7 +55,7 @@ export function createWebhooksRouter({ env = process.env, processor = processPay
   });
 
   // Facebook Page events. Stored: Messenger policy events, integrity (violations, restrictions, appeals) and content that was
-  // removed, hidden, blocked or muted. Everything else is ignored.
+  // removed, hidden, blocked or muted, and comments (for the Live events tab). Everything else is ignored.
   router.post('/webhooks/facebook', async (req, res) => {
     const secrets = [env.FACEBOOK_APP_SECRET, env.META_APP_SECRET].map((s) => String(s ?? '').trim()).filter(Boolean);
     if (!secrets.length) {
@@ -68,10 +70,10 @@ export function createWebhooksRouter({ env = process.env, processor = processPay
     if (!isReady()) return res.sendStatus(503); // Meta will retry later
 
     try {
-      const results = [...(await policyProcessor(req.body)), ...(await healthProcessor(req.body))];
+      const results = [...(await policyProcessor(req.body)), ...(await healthProcessor(req.body)), ...(await commentProcessor(req.body))];
       const entries = [].concat(req.body?.entry ?? []);
       if (results.length) console.log('Facebook webhook:', results.map((r) => `${r.action}:${r.saved ? 'saved' : 'duplicate'}${r.matched ? '' : '[no_instagram_match]'}`).join(', '));
-      // Likes and comments arrive all day, so skipped `feed` events are not worth a log line.
+      // Likes and new posts arrive all day, so skipped `feed` events are not worth a log line.
       else if (!entries.some((e) => e?.changes?.[0]?.field === 'feed')) console.log('Facebook webhook received with nothing to store. Object:', req.body?.object, 'entry keys:', JSON.stringify(entries.map((e) => Object.keys(e ?? {}))));
       return res.sendStatus(200);
     } catch (error) {

@@ -81,6 +81,7 @@ function UserMenu({ user, onLogout }: NavbarProps) {
         </div>
         <Link role="menuitem" to="/profile" onMouseEnter={() => prefetchPage('/profile')}><IconUser /> My profile</Link>
         <Link role="menuitem" to="/accounts" onMouseEnter={() => prefetchPage('/accounts')}><IconLink /> Connected accounts</Link>
+        <Link role="menuitem" to="/inbox" onMouseEnter={() => prefetchPage('/inbox')}><IconChat /> Instagram inbox</Link>
         <Link role="menuitem" to="/automation" onMouseEnter={() => prefetchPage('/automation')}><IconChat /> Auto-replies</Link>
         <Link role="menuitem" to="/analysis" onMouseEnter={() => prefetchPage('/analysis')}><IconSpark /> Video AI reports</Link>
         <div className="user-menu-sep" role="separator" />

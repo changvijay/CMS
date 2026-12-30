@@ -1,9 +1,10 @@
 import { pool } from '../db.js';
+import { fbGet } from './facebookApi.js';
 import { trimPosts } from './postCleanup.js';
 import { loadCredentials } from './publishAccounts.js';
 import { notePublishResult } from './instagramHealth.js';
 import { publishInstagram } from './publishers/instagram.js';
-import { publishFacebook } from './publishers/facebook.js';
+import { absoluteLink, publishFacebook } from './publishers/facebook.js';
 import { publishLinkedIn } from './publishers/linkedin.js';
 import { publishYoutube } from './publishers/youtube.js';
 
@@ -24,6 +25,26 @@ export function overallStatus(statuses) {
   if (statuses.every((s) => s === 'done')) return 'done';
   if (statuses.every((s) => s === 'failed')) return 'failed';
   return 'partial';
+}
+
+/**
+ * A post Facebook held until its time has no link when it is saved. Once that time has passed, the link is read and kept.
+ * Best effort: `targets` are updated in place and a failure only leaves the link empty.
+ */
+export async function fillFacebookLinks(targets, userId, { db = pool, load = loadCredentials, get = fbGet, now = Date.now() } = {}) {
+  const missing = targets.filter((t) => t.platform === 'facebook' && t.status === 'done' && !t.permalink && t.external_id && (!t.schedule_at || new Date(t.schedule_at).getTime() < now));
+  await Promise.all(missing.map(async (t) => {
+    try {
+      const { page } = await load('facebook', userId, t.account_id);
+      const r = await get(t.external_id, page.page_access_token, { fields: 'permalink_url' });
+      const link = absoluteLink(r.data?.permalink_url);
+      if (!link) return;
+      await db.query('UPDATE post_targets SET permalink = $2 WHERE id = $1', [t.id, link]);
+      t.permalink = link;
+    } catch (err) {
+      console.warn(`Facebook link for target ${t.id}: ${err.message}`);
+    }
+  }));
 }
 
 export async function refreshPostStatus(postId) {

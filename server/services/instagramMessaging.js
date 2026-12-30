@@ -37,6 +37,14 @@ export const getUserProfile = (account, igsid) => call(account, 'GET', igsid, { 
 export const replyToComment = (account, commentId, text) =>
   call(account, 'POST', `${commentId}/replies`, { body: { message: text } });
 
+/** A new comment on one of the account's own posts. */
+export const createComment = (account, mediaId, text) => call(account, 'POST', `${mediaId}/comments`, { params: { message: text } });
+
+/** Hides or shows someone else's comment. The account's own comments always stay visible. */
+export const setCommentHidden = (account, commentId, hidden) => call(account, 'POST', commentId, { params: { hide: String(hidden) } });
+
+export const deleteComment = (account, commentId) => call(account, 'DELETE', commentId);
+
 export const subscribeAccount = (account, fields = 'comments,messages') =>
   call(account, 'POST', `${account.page_id}/subscribed_apps`, { params: { subscribed_fields: fields } });
 

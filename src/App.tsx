@@ -11,6 +11,7 @@ const Overview = lazy(pageLoaders.overview);
 const Accounts = lazy(pageLoaders.accounts);
 const Profile = lazy(pageLoaders.profile);
 const Automation = lazy(pageLoaders.automation);
+const InstagramInbox = lazy(pageLoaders.inbox);
 const PublishWizard = lazy(pageLoaders.publish);
 const FacebookPage = lazy(pageLoaders.facebook);
 const ScriptsPage = lazy(pageLoaders.scripts);
@@ -188,6 +189,14 @@ function MainApp() {
           element={
             <Suspense fallback={<PageSkeleton />}>
               <Automation token={token} />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/inbox"
+          element={
+            <Suspense fallback={<PageSkeleton />}>
+              <InstagramInbox token={token} />
             </Suspense>
           }
         />

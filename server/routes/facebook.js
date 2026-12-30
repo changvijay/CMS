@@ -1,7 +1,8 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { pool, isDbReady } from '../db.js';
-import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fbGet, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken, subscribePageWebhooks } from '../services/facebookApi.js';
+import { buildFacebookAuthUrl, exchangeFacebookCode, facebookConfig, fbGet, fetchManagedPages, isFacebookConfigured, logFacebookTokenDiagnostics, pagesFromPastedToken, subscribedFields, subscribePageWebhooks } from '../services/facebookApi.js';
+import { listPageComments } from '../services/pageComments.js';
 import { refreshPageIntegrity } from '../services/pageIntegrity.js';
 import { flowLogger, mask, newFlowId, requestInfo } from '../utils/oauthLog.js';
 import { resolveRedirectUri, safeReturnPath, withParams } from '../utils/oauth.js';
@@ -158,11 +159,42 @@ export function createFacebookRouter(authenticateToken, jwtSecret) {
       const { rows } = await pool.query('SELECT page_id, page_access_token AS access_token FROM facebook_pages WHERE id = $1 AND user_id = $2', [req.params.id, req.user.userId]);
       if (!rows[0]) return res.status(404).json({ error: 'Page not found.' });
       const result = await subscribePageWebhooks(rows[0]);
-      if (result.error) return res.status(result.error.code === 409 ? 409 : 502).json({ error_details: result.error });
+      if (result.error) return res.status(result.error.code === 409 ? 409 : 502).json({ error: result.error.message, error_details: result.error });
       return res.json({ success: true, ...result.data });
     } catch (err) {
       console.error('Subscribing a Facebook Page failed:', err.message);
       return res.status(500).json({ error: 'Failed to turn on webhooks for this Page.' });
+    }
+  });
+
+  // The Live events tab: is the Page subscribed (asked live from Facebook), and the comment events that arrived.
+  const ownPage = async (req) => (/^\d+$/.test(req.params.id)
+    ? (await pool.query('SELECT id, page_id, page_access_token AS access_token FROM facebook_pages WHERE id = $1 AND user_id = $2', [req.params.id, req.user.userId])).rows[0]
+    : null);
+
+  router.get('/facebook-pages/:id/subscription', authenticateToken, async (req, res) => {
+    if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
+    try {
+      const page = await ownPage(req);
+      if (!page) return res.status(404).json({ error: 'Page not found.' });
+      const r = await subscribedFields(page);
+      if (r.error) return res.status(502).json({ error: r.error.message, error_details: r.error });
+      return res.json({ subscribed: r.data.includes('feed'), fields: r.data });
+    } catch (err) {
+      console.error('Reading a Page subscription failed:', err.message);
+      return res.status(500).json({ error: 'Failed to check this Page.' });
+    }
+  });
+
+  router.get('/facebook-pages/:id/events', authenticateToken, async (req, res) => {
+    if (!isDbReady()) return res.status(503).json({ error: 'Database is not connected.' });
+    try {
+      const page = await ownPage(req);
+      if (!page) return res.status(404).json({ error: 'Page not found.' });
+      return res.json({ events: await listPageComments(pool, page.id) });
+    } catch (err) {
+      console.error('Loading Page events failed:', err.message);
+      return res.status(500).json({ error: 'Failed to load the events.' });
     }
   });
 

@@ -1011,3 +1011,28 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- When the owner marked this person as done; they then sit in the archive. Joining again brings them back.
+ALTER TABLE waitlist ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
+
+-- Comments on a connected Facebook Page, as its webhook delivers them. Shown on the Page's "Live events" tab, kept for 30 days.
+CREATE TABLE IF NOT EXISTS facebook_page_events (
+    id BIGSERIAL PRIMARY KEY,
+    fb_page_id BIGINT NOT NULL REFERENCES facebook_pages(id) ON DELETE CASCADE,
+    event_key TEXT NOT NULL,
+    action VARCHAR(20) NOT NULL,                -- added | edited | deleted | hidden | shown
+    comment_id TEXT NOT NULL,
+    post_id TEXT,
+    is_reply BOOLEAN NOT NULL DEFAULT FALSE,
+    from_name TEXT,
+    by_page BOOLEAN NOT NULL DEFAULT FALSE,
+    message TEXT,
+    permalink TEXT,
+    event_time TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (fb_page_id, event_key)
+);
+CREATE INDEX IF NOT EXISTS idx_facebook_page_events_recent ON facebook_page_events(fb_page_id, received_at DESC);
+
+-- Facebook gives post links without the domain ("/reel/123/"); older rows were saved like that.
+UPDATE post_targets SET permalink = 'https://www.facebook.com' || permalink WHERE platform = 'facebook' AND permalink LIKE '/%';
