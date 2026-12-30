@@ -1,5 +1,6 @@
 import { pool, isDbReady } from '../db.js';
 import { addDays, istDateString } from '../utils/dates.js';
+import { pruneScriptSync } from './scripts/sync.js';
 import { KEEP_DAYS } from './pageComments.js';
 
 /** How many complete days of daily insights are kept in the database. Older ranges are fetched live. */
@@ -62,6 +63,7 @@ export async function pruneInsights({ db = pool, today = istDateString() } = {})
 export async function runRetentionJob() {
   if (!isDbReady()) return null;
   const result = await pruneInsights();
+  await pruneScriptSync();
   const total = Object.values(result.deleted).reduce((a, b) => a + b, 0);
   if (total) console.log(`Retention: removed ${total} rows older than ${result.cutoff}`, result.deleted);
   return result;

@@ -60,7 +60,7 @@ export default function ScriptsPage({ token, user }: { token: string; user: User
         <div className="sv-view" key={editing ? `edit-${id}` : tab}>
           <Suspense fallback={<PageSkeleton label="Loading…" />}>
             {tab === 'dashboard' && <Dashboard token={token} user={user} />}
-            {tab === 'library' && (id ? <ScriptEditor key={id} token={token} id={id} /> : <ScriptLibrary token={token} />)}
+            {tab === 'library' && (id ? <ScriptEditor key={id} token={token} userId={user?.id ?? null} id={id} /> : <ScriptLibrary token={token} />)}
             {tab === 'todos' && <Todos token={token} />}
             {tab === 'goals' && <Goals token={token} />}
             {tab === 'settings' && <ScriptsSettings token={token} />}

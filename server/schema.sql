@@ -918,6 +918,100 @@ CREATE TABLE IF NOT EXISTS auto_dm_months (
     PRIMARY KEY (account_id, month)
 );
 
+-- ---------------------------------------------------------------------------
+-- Sync with the ScriptVault app. The database itself notes what changed, so edits from the web, an agency and AI tools
+-- are all caught. One row per item: fifty edits of a script are still one row with the latest number.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS script_sync_state (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    seq BIGINT NOT NULL DEFAULT 0,                   -- the number of the user's latest change
+    pruned_seq BIGINT NOT NULL DEFAULT 0             -- deletions up to this number are forgotten
+);
+CREATE TABLE IF NOT EXISTS script_changes (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind VARCHAR(8) NOT NULL,                        -- script, folder, category, goal or todo
+    item_id BIGINT NOT NULL,
+    seq BIGINT NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    device VARCHAR(64),                              -- the phone that made the change; NULL = the web
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, kind, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_script_changes_seq ON script_changes (user_id, seq);
+-- Which row an item made on a phone became, so sending it twice doesn't add it twice.
+CREATE TABLE IF NOT EXISTS script_sync_ids (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind VARCHAR(8) NOT NULL,
+    client_key VARCHAR(160) NOT NULL,
+    item_id BIGINT NOT NULL,
+    progress INT NOT NULL DEFAULT 0,                 -- goals: how much of the phone's own +1s is already added
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, kind, client_key)
+);
+ALTER TABLE script_sync_ids ADD COLUMN IF NOT EXISTS progress INT NOT NULL DEFAULT 0;
+
+CREATE OR REPLACE FUNCTION script_note_change(p_user BIGINT, p_kind TEXT, p_id BIGINT, p_deleted BOOLEAN) RETURNS VOID AS $$
+DECLARE n BIGINT;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user) THEN RETURN; END IF; -- the whole user is being deleted
+    INSERT INTO script_sync_state AS s (user_id, seq) VALUES (p_user, 1)
+        ON CONFLICT (user_id) DO UPDATE SET seq = s.seq + 1 RETURNING s.seq INTO n;
+    INSERT INTO script_changes (user_id, kind, item_id, seq, deleted, device)
+        VALUES (p_user, p_kind, p_id, n, p_deleted, NULLIF(current_setting('cms.device', TRUE), ''))
+        ON CONFLICT (user_id, kind, item_id) DO UPDATE
+        SET seq = EXCLUDED.seq, deleted = EXCLUDED.deleted, device = EXCLUDED.device, changed_at = NOW();
+END $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION script_item_changed() RETURNS TRIGGER AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN PERFORM script_note_change(OLD.user_id, TG_ARGV[0], OLD.id, TRUE);
+    ELSIF TG_OP = 'INSERT' OR NEW IS DISTINCT FROM OLD THEN PERFORM script_note_change(NEW.user_id, TG_ARGV[0], NEW.id, FALSE);
+    END IF;
+    RETURN NULL;
+END $$ LANGUAGE plpgsql;
+
+-- Scripts that aren't approved don't exist for the client, so they leave no trace here either.
+CREATE OR REPLACE FUNCTION script_row_changed() RETURNS TRIGGER AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.approved_status = 'approved' THEN PERFORM script_note_change(OLD.user_id, 'script', OLD.id, TRUE); END IF;
+    ELSIF NEW.approved_status = 'approved' THEN
+        IF TG_OP = 'INSERT' OR NEW IS DISTINCT FROM OLD THEN PERFORM script_note_change(NEW.user_id, 'script', NEW.id, FALSE); END IF;
+    ELSIF TG_OP = 'UPDATE' AND OLD.approved_status = 'approved' THEN
+        PERFORM script_note_change(OLD.user_id, 'script', OLD.id, TRUE);
+    END IF;
+    RETURN NULL;
+END $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION script_link_changed() RETURNS TRIGGER AS $$
+DECLARE l script_category_links; u BIGINT;
+BEGIN
+    IF TG_OP = 'DELETE' THEN l := OLD; ELSE l := NEW; END IF;
+    -- A deleted category is one change of its own, not one for every script that had it.
+    IF NOT EXISTS (SELECT 1 FROM script_categories WHERE id = l.category_id) THEN RETURN NULL; END IF;
+    SELECT user_id INTO u FROM scripts WHERE id = l.script_id AND approved_status = 'approved';
+    IF u IS NOT NULL THEN PERFORM script_note_change(u, 'script', l.script_id, FALSE); END IF;
+    RETURN NULL;
+END $$ LANGUAGE plpgsql;
+
+-- Deferred to the commit: the user's counter is locked only for a moment, after every other row, so writers can't deadlock on it.
+DO $$
+DECLARE t RECORD;
+BEGIN
+    FOR t IN SELECT * FROM (VALUES
+        ('scripts', 'script_row_changed()', 'INSERT OR UPDATE OR DELETE'),
+        ('script_category_links', 'script_link_changed()', 'INSERT OR DELETE'),
+        ('script_folders', 'script_item_changed(''folder'')', 'INSERT OR UPDATE OR DELETE'),
+        ('script_categories', 'script_item_changed(''category'')', 'INSERT OR UPDATE OR DELETE'),
+        ('script_goals', 'script_item_changed(''goal'')', 'INSERT OR UPDATE OR DELETE'),
+        ('script_todos', 'script_item_changed(''todo'')', 'INSERT OR UPDATE OR DELETE')) AS v(tbl, fn, ops)
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_sync_' || t.tbl AND tgrelid = t.tbl::regclass) THEN
+            EXECUTE format('CREATE CONSTRAINT TRIGGER %I AFTER %s ON %I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION %s', 'trg_sync_' || t.tbl, t.ops, t.tbl, t.fn);
+        END IF;
+    END LOOP;
+END $$;
+
 -- When the owner marked this person as done; they then sit in the archive. Joining again brings them back.
 ALTER TABLE waitlist ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
 
