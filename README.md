@@ -34,7 +34,7 @@ npm run dev              # Vite on :5173, API on :5001
 The **Scripts** tab is the ScriptVault app inside CMS. It has:
 - **folders** (one level) to group scripts by project, for example one folder per movie. Folders sit in a row at the top of the library; scripts in no folder show right below in the normal Board/List views
 - a script library with search, status and category filters, and bulk delete
-- an editor
+- an editor that sends nothing while you type: text waits in the browser and goes live with the **Sync** button
 - goals that count the scripts linked to them
 - to-dos
 - a dashboard with a week/month calendar
@@ -49,6 +49,12 @@ Everything is stored per user in Postgres (`script_*` tables in `server/schema.s
 - The prompts are in `server/services/scripts/aiPrompts.js`.
 
 There are no file attachments or voice notes, so nothing is stored in cloud storage.
+
+**Sync with the ScriptVault Android app** (`server/routes/scriptsSync.js`, `server/services/scripts/sync.js`):
+- Database triggers keep one row per changed item in `script_changes`, whoever changed it (web, agency, AI tools). There is no polling.
+- `POST /api/scripts/sync` takes the phone's changes and answers with what changed since its last `cursor`. `/api/auth/refresh` also says whether there is anything new.
+- Scripts completed and untouched for 30 days are not sent. The phone gets their count, and the scripts from `GET /api/scripts/sync/older` when asked.
+- Deletions are remembered for 30 days; a phone away for longer gets the list of ids that still exist.
 
 ## Instagram auto-replies ("comment or DM `link`, get the URL")
 

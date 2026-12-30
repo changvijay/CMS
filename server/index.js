@@ -20,6 +20,8 @@ import { createHealthRouter } from './routes/health.js';
 import { createAgencyRouter } from './routes/agency.js';
 import { createAutomationRouter } from './routes/automation.js';
 import { createScriptsRouter } from './routes/scripts.js';
+import { createScriptsSyncRouter } from './routes/scriptsSync.js';
+import { hasNewChanges } from './services/scripts/sync.js';
 import { createVideoAiRouter, PREUPLOAD_PATH } from './routes/videoAi.js';
 import { createFacebookRouter } from './routes/facebook.js';
 import { createFacebookInsightsRouter } from './routes/facebookInsights.js';
@@ -339,7 +341,10 @@ app.post('/api/auth/refresh', async (req, res) => {
       JWT_SECRET,
       { expiresIn: ACCESS_TOKEN_TTL },
     );
-    return res.json({ token, refreshToken: rotated.refreshToken });
+    // The ScriptVault app asks "anything new?" in this same call, so looking costs it one small request and not two.
+    const { cursor, device } = req.body?.scripts ?? {};
+    const news = cursor === undefined ? {} : { newScripts: await hasNewChanges(user.id, cursor, device).catch(() => false) };
+    return res.json({ token, refreshToken: rotated.refreshToken, ...news });
   } catch (error) {
     console.error('Refresh error:', error);
     return res.status(500).json({ error: 'Server error refreshing the session.' });
@@ -1075,6 +1080,7 @@ app.use('/api', createMetaCallbacksRouter());
 app.use('/api', createHealthRouter(authenticateToken));
 app.use('/api', createAgencyRouter({ authenticateToken, requireOwner, jwtSecret: JWT_SECRET }));
 app.use('/api', createAutomationRouter(authenticateToken));
+app.use('/api', createScriptsSyncRouter(authenticateToken));
 app.use('/api', createScriptsRouter(authenticateToken));
 app.use('/api', createVideoAiRouter(authenticateToken));
 app.use('/api', createFacebookRouter(authenticateToken, JWT_SECRET));
