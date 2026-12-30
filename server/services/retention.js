@@ -1,5 +1,6 @@
 import { pool, isDbReady } from '../db.js';
 import { addDays, istDateString } from '../utils/dates.js';
+import { KEEP_DAYS } from './pageComments.js';
 
 /** How many complete days of daily insights are kept in the database. Older ranges are fetched live. */
 export const INSIGHTS_RETENTION_DAYS = (() => {
@@ -53,6 +54,8 @@ export async function pruneInsights({ db = pool, today = istDateString() } = {})
   deleted.orphaned_snapshots = orphans;
   const logs = await db.query(`DELETE FROM oauth_log WHERE created_at < NOW() - INTERVAL '14 days'`);
   deleted.oauth_log = logs.rowCount;
+  const events = await db.query(`DELETE FROM facebook_page_events WHERE received_at < NOW() - INTERVAL '${KEEP_DAYS} days'`);
+  deleted.facebook_page_events = events.rowCount;
   return { cutoff, deleted };
 }
 

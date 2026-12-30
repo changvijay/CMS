@@ -26,6 +26,7 @@ const FbAudienceTab = lazy(() => tabs().then((m) => ({ default: m.FbAudienceTab 
 const FbContentTab = lazy(() => tabs().then((m) => ({ default: m.FbContentTab })));
 const FbOverviewTab = lazy(() => tabs().then((m) => ({ default: m.FbOverviewTab })));
 const FbVideoTab = lazy(() => tabs().then((m) => ({ default: m.FbVideoTab })));
+const FbEventsTab = lazy(() => import('./FacebookEvents').then((m) => ({ default: m.FbEventsTab })));
 import '../../assets/css/workspace.css';
 import { DashboardSkeleton, PageSkeleton, SectionSkeleton } from '../Skeleton';
 
@@ -34,6 +35,7 @@ const TABS = [
   { key: 'content', label: 'Content', path: '/content' },
   { key: 'video', label: 'Video & Reels', path: '/video' },
   { key: 'audience', label: 'Audience', path: '/audience' },
+  { key: 'events', label: 'Live events', path: '/events' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -173,7 +175,7 @@ function Workspace({ token, tab }: { token: string; tab: TabKey }) {
 
       <div className="ws-body">
         <Suspense fallback={<DashboardSkeleton />}>
-        {tab === 'content' ? (
+        {tab === 'events' ? <FbEventsTab key={accountId} token={token} pageId={accountId} pageName={title} /> : tab === 'content' ? (
           <LiveBlock state={posts} skeleton={<div className="sk-card"><SectionSkeleton variant="table" rows={6} label="Loading posts…" /></div>}>
             {(r) => (r.unavailable ? <p className="trends-empty-inline">{r.reason}</p> : <FbContentTab posts={r.posts} withInsights={r.insights !== false} accountId={accountId} />)}
           </LiveBlock>

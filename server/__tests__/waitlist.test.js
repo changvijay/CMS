@@ -73,6 +73,8 @@ describe('waiting list route', () => {
       db: { query: async (sql, params) => { queries.push({ sql, params }); return dbResult(); } },
       isReady: () => ready,
       limiter: createRateLimiter({ limit: 4, windowMs: 60_000 }),
+      authenticateToken: (req, res, next) => (req.headers.authorization ? next() : res.status(401).json({ error: 'no' })),
+      requireOwner: (req, res, next) => (req.headers.authorization === 'Bearer owner' ? next() : res.status(404).json({ error: 'Not found.' })),
     }));
     server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
     url = `http://127.0.0.1:${server.address().port}/api/waitlist`;
@@ -114,6 +116,28 @@ describe('waiting list route', () => {
   it('says so when the database is down', async () => {
     ready = false;
     expect((await post(good)).status).toBe(503);
+  });
+
+  it('shows the list to the owner only', async () => {
+    dbResult = () => ({ rows: [{ id: '1', email: 'priya@example.com' }] });
+    const read = (who) => fetch(url.replace('/waitlist', '/admin/waitlist'), { headers: who ? { Authorization: `Bearer ${who}` } : {} });
+    expect((await read()).status).toBe(401);
+    expect((await read('client')).status).toBe(404);
+    expect(queries).toHaveLength(0);
+    expect(await (await read('owner')).json()).toEqual({ people: [{ id: '1', email: 'priya@example.com' }] });
+  });
+
+  it('lets only the owner mark someone as done or waiting again', async () => {
+    dbResult = () => ({ rows: [{ id: '7', done_at: 'now' }] });
+    const mark = (who, id, body) => fetch(url.replace('/waitlist', `/admin/waitlist/${id}`), { method: 'PATCH', headers: { Authorization: `Bearer ${who}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await mark('client', '7', { done: true })).status).toBe(404);
+    expect((await mark('owner', 'x', { done: true })).status).toBe(404);
+    expect((await mark('owner', '7', { done: 'yes' })).status).toBe(400);
+    expect(queries).toHaveLength(0);
+    expect((await mark('owner', '7', { done: false })).status).toBe(200);
+    expect(queries[0].params).toEqual(['7', false]);
+    dbResult = () => ({ rows: [] });
+    expect((await mark('owner', '8', { done: true })).status).toBe(404);
   });
 
   it('limits sign-ups per connection', async () => {

@@ -1,0 +1,54 @@
+META APP REVIEW: WHAT TO RECORD AND WHAT TO PASTE
+
+BEFORE YOU RECORD
+- Update the live site first. Record on the live address, not localhost: Meta sends Page events to the live server only.
+- Meta dashboard > Webhooks > Page: "feed" is turned on, and the address is https://<your live address>/api/webhooks/facebook
+- Have a second Instagram account and a second Facebook profile ready. If their messages or comments do not arrive, give them a tester role on the app.
+- Set the CMS, Instagram and Facebook to English. Make one video per permission. Do not cut between the action in CMS and the result on Instagram or Facebook.
+- Start every video the same way: log in to CMS > Connected accounts > Connect > show Meta's permission screen with the permission visible > Allow > the account appears in CMS.
+
+
+1. instagram_business_manage_messages
+Record:
+  1. From the second Instagram account, send "Hi, what is the price?" to your account.
+  2. CMS > your name (top right) > Instagram inbox > Messages. Choose the Instagram account at the top right.
+  3. Open the chat. Type a reply and press Send. "Sent to Instagram." appears.
+  4. Open Instagram, open the same chat, and show the same message.
+Paste:
+  Our app lets a business owner read and answer Instagram direct messages from one place. In the video, the user logs in, connects an Instagram professional account, selects it in "Instagram inbox", opens a conversation started by a customer, and sends a reply from our app. The same message is then shown in the native Instagram app. We only reply to people who messaged the account first, within the messaging window. Conversations opened in the inbox are read live from Instagram and are not stored by it.
+
+
+2. pages_manage_posts
+Record:
+  1. CMS > Social Post. Choose Facebook, choose the Page, add an image and a caption, press Publish now.
+  2. Wait for "Published". CMS shows the caption and image. Press "Open on Facebook Page".
+  3. Show the post on the Page with the same caption and image.
+Paste:
+  Our app lets a Page admin create and publish posts to their own Facebook Page. In the video, the user connects the Page, creates a post with a caption and an image in our app, and publishes it. The published post is then opened on the Facebook Page, showing the same caption and image.
+
+
+3. instagram_business_content_publish
+Record: the same as number 2, but choose Instagram and press "Open on Instagram".
+Paste:
+  Our app lets a business owner publish photos, videos and reels to their own Instagram professional account. In the video, the user selects the connected account, creates a post with a caption and media in our app, and publishes it. The published post is then opened on Instagram, showing the same caption and media.
+
+
+4. pages_manage_metadata
+Record:
+  1. CMS > Facebook > Live events. Press "Subscribe Page" (or "Subscribe again"). Show the green "Subscribed" and "feed".
+  2. Keep this page open. In a second window beside it, comment on a post of the SAME Page from the second Facebook profile.
+  3. The comment appears in the Live events list by itself.
+Paste:
+  Our app uses this permission to subscribe the user's Facebook Page to webhooks, so that the Page admin sees new activity without refreshing. In the video, the user subscribes the Page to the "feed" webhook field in our app. A comment is then made on that same Page, and the webhook event appears in our app a few seconds later.
+
+
+5. instagram_business_manage_comments
+Before: let the second account leave one comment on the post.
+Record:
+  1. CMS > Instagram inbox > Comments. Choose the account, then the post.
+  2. Add a comment. Press "Open on Instagram" and show it.
+  3. In CMS press Edit on your comment, change the text, press Save. Refresh Instagram and show the new text.
+  4. Press Hide on the second account's comment. Show in CMS that it says "Hidden".
+  5. Press Delete on your comment, then "Yes, delete". Refresh Instagram and show that it is gone.
+Paste:
+  Our app lets a business owner manage the comments on their own Instagram posts. In the video, the user selects a connected account and a post, then adds a comment, edits it, hides another person's comment, and deletes the comment. Instagram is opened to show the final state. Note: the Instagram API has no endpoint to change the text of an existing comment. "Edit" in our app therefore creates a comment with the new text and deletes the previous one. The update supported by the API, hide and unhide, is shown as well.

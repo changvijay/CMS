@@ -66,6 +66,9 @@ async function ruploadFromUrl(videoId, token, fileUrl, fetchImpl = fetch) {
   }
 }
 
+/** Facebook returns post links without the domain ("/reel/123/"). */
+export const absoluteLink = (link) => (link?.startsWith('/') ? `https://www.facebook.com${link}` : link || null);
+
 export async function publishFacebook({ postType, fields: f, scheduleAt }, { page }, onStep = () => {}, deps = {}) {
   const call = deps.call || graphCall;
   const fetchImpl = deps.fetch || fetch;
@@ -152,7 +155,7 @@ export async function publishFacebook({ postType, fields: f, scheduleAt }, { pag
       const r = await call('GET', at(postId), token, { fields: 'permalink_url' });
       return r.data?.permalink_url || (r.error ? 'none' : null);
     }, { intervalMs: 2000, timeoutMs: 10000, wait: deps.wait, what: 'the post link' }).catch(() => null);
-    permalink = info && info !== 'none' ? info : null;
+    permalink = info && info !== 'none' ? absoluteLink(info) : null;
   }
   return { externalId: postId ? String(postId) : null, permalink, nativeScheduled: Boolean(sched.scheduled_publish_time) };
 }

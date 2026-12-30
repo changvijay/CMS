@@ -142,8 +142,10 @@ export default function PublishWizard({ token }: { token: string }) {
     loadedFor.current = postId;
     draftId.current = postId;
     let cancelled = false;
+    let arrived = false;
     getPost(token, postId).then((d) => {
       if (cancelled) return;
+      arrived = true;
       if (d.post.status === 'draft') {
         dispatch({ type: 'load', state: hydrate(d.post.wizard_state) });
         setMode('wizard');
@@ -151,7 +153,8 @@ export default function PublishWizard({ token }: { token: string }) {
         setMode('progress');
       }
     }).catch(() => { if (!cancelled) navigate('/publish', { replace: true }); });
-    return () => { cancelled = true; };
+    // Stopped before the answer came (React does this once in development): the next run must load it again.
+    return () => { cancelled = true; if (!arrived) loadedFor.current = null; };
   }, [postId, token, navigate]);
 
   // Accounts are needed by the forms and previews even when a draft is reopened past step 2.

@@ -7,7 +7,7 @@ import { PlatformIcon } from './PlatformIcon';
 import { PLATFORM_LABEL, nativelyScheduled, postTypeInfo } from './platforms';
 import { buildFields, emptyDraft } from './mapping';
 import { validateAutoReply, validateDraft, validateSchedule } from './validate';
-import type { AutoReplySettings, Platform, PlatformDraft, PostType, PublishAccount, SharedFields } from './types';
+import type { AutoReplySettings, Platform, PlatformDraft, PostType, PublishAccount, SharedFields, WizardState } from './types';
 import { SectionSkeleton } from '../Skeleton';
 
 const LABELS: Record<string, string> = {
@@ -93,7 +93,11 @@ export function StepReview({ platforms, shared, drafts, accounts, selected, auto
 const STEPS = ['upload', 'container', 'poll', 'publish'];
 const STEP_LABEL: Record<string, string> = { upload: 'Upload', container: 'Create', poll: 'Processing', publish: 'Publish' };
 
-function TargetRow({ t, name, onRetry }: { t: PostTarget; name: string; onRetry: () => void }) {
+function TargetRow({ t, name, wizard, onRetry }: { t: PostTarget; name: string; wizard: WizardState | null; onRetry: () => void }) {
+  const draft = wizard?.drafts?.[t.platform];
+  // Uploaded files are cleaned up a day after publishing; then only the text is shown.
+  const [openedAt] = useState(() => Date.now());
+  const fileGone = openedAt - new Date(t.schedule_at ?? t.updated_at).getTime() > 24 * 60 * 60 * 1000;
   const at = STEPS.indexOf(t.step || '');
   return (
     <li className={`pf-target ${t.status}`}>
@@ -114,7 +118,12 @@ function TargetRow({ t, name, onRetry }: { t: PostTarget; name: string; onRetry:
           ))}
         </ol>
       )}
-      {t.permalink && <a href={t.permalink} target="_blank" rel="noreferrer" className="pf-link">{t.permalink}</a>}
+      {t.permalink && <a href={t.permalink} target="_blank" rel="noreferrer" className="btn btn-primary pf-open">Open on {PLATFORM_LABEL[t.platform]}</a>}
+      {t.status === 'done' && draft && wizard && (
+        <div className={`pf-posted${fileGone ? ' no-media' : ''}`}>
+          <Preview platform={t.platform} draft={draft} shared={wizard.shared} account={{ id: String(t.account_id), platform: t.platform, name, handle: null } as PublishAccount} />
+        </div>
+      )}
       {t.note && <p className="pf-hint">{t.note}</p>}
       {t.error_message && (
         <div className={t.status === 'failed' ? 'error-banner' : 'ws-notice'}>
@@ -170,7 +179,7 @@ export function PostProgress({ token, postId }: { token: string; postId: string 
     <div className="pf-progress-page">
       {error && <div className="error-banner"><span>{error}</span></div>}
       <ul className="pf-targets">
-        {data.targets.map((t) => <TargetRow key={t.id} t={t} name={names[`${t.platform}:${t.account_id}`] ?? `Account ${t.account_id}`} onRetry={() => retry(t.id)} />)}
+        {data.targets.map((t) => <TargetRow key={t.id} t={t} name={names[`${t.platform}:${t.account_id}`] ?? `Account ${t.account_id}`} wizard={data.post.wizard_state} onRetry={() => retry(t.id)} />)}
       </ul>
 
       {data.autoReplies.length > 0 && (

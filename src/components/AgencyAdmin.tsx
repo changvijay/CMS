@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import '../assets/css/workspace.css';
-import { createAgency, deleteAgency, fetchAgencies, restoreAgencyAccount, setAgencyUsers, updateAgency, type AgencyRecord, type MappableUser } from '../services/api';
+import { createAgency, deleteAgency, fetchAgencies, fetchWaitlist, restoreAgencyAccount, setAgencyUsers, setWaitlistDone, updateAgency, type AgencyRecord, type MappableUser } from '../services/api';
+import UserAdmin from './UserAdmin';
+import { PlatformIcon } from './publish/PlatformIcon';
+import { PLATFORM_LABEL } from './publish/platforms';
 import { Modal, Panel } from './workspace/ui';
 import { invalidateLiveCache, useLive } from './workspace/useLive';
 
@@ -127,27 +130,87 @@ function ManageAgency({ token, agency, users, onChanged, onClose }: {
   );
 }
 
-/** The address to send to an agency, ready to copy. */
-function LoginAddress() {
-  const url = `${window.location.origin}/agency/login`;
-  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'youtube'] as const;
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function PersonLink({ href }: { href: string }) {
+  return <a href={href} title={href} target="_blank" rel="noopener noreferrer nofollow">{href.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '')}</a>;
+}
+
+/** Everyone who joined the waiting list from the sign-in page, newest first. Done people move to the archive. */
+function WaitingList({ token }: { token: string }) {
+  const { data, error } = useLive(() => fetchWaitlist(token), 'admin:waitlist');
+  const [archive, setArchive] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const waiting = data?.people.filter((p) => !p.done_at) ?? [];
+  const done = (data?.people.filter((p) => p.done_at) ?? []).sort((a, b) => b.done_at!.localeCompare(a.done_at!));
+  const people = archive ? done : waiting;
+
+  async function mark(id: string, isDone: boolean) {
+    setSaving(id);
+    setSaveError(null);
+    try {
+      await setWaitlistDone(token, id, isDone);
+      invalidateLiveCache('admin:waitlist');
+    } catch (err) {
+      setSaveError(errorText(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
   return (
-    <Panel title="Agency login page" sub="Send this address to the agency, with the email and password you set below."
-      actions={(
-        <div className="ws-inline-controls">
-          <button type="button" className="btn btn-primary" onClick={() => {
-            navigator.clipboard.writeText(url).then(() => setCopied('yes'), () => setCopied('failed'));
-          }}>{copied === 'yes' ? 'Copied' : 'Copy address'}</button>
-          <a className="btn btn-secondary" href={url} target="_blank" rel="noopener">Open</a>
+    <Panel title="Waiting list" sub={archive ? 'People you marked as done. If someone joins again, they go back to Waiting.' : 'People who asked for a studio on the sign-in page, newest first.'}
+      actions={data ? (
+        <div className="seg" role="group" aria-label="Which people">
+          <button type="button" className={archive ? '' : 'active'} aria-pressed={!archive} onClick={() => setArchive(false)}>Waiting ({waiting.length})</button>
+          <button type="button" className={archive ? 'active' : ''} aria-pressed={archive} onClick={() => setArchive(true)}>Archive ({done.length})</button>
         </div>
-      )}>
-      <code style={{ display: 'inline-block', maxWidth: '100%', overflowWrap: 'anywhere' }}>{url}</code>
-      {copied === 'failed' && <p className="trends-empty-inline" role="status">Copying is blocked in this browser. Select the address and copy it.</p>}
+      ) : undefined}>
+      {saveError && <div className="error-banner" role="alert"><span>{saveError}</span></div>}
+      {error ? <p className="trends-empty-inline">{error}</p>
+        : !data ? <p className="trends-empty-inline">Loading…</p>
+          : people.length === 0 ? <p className="trends-empty-inline">{archive ? 'Nobody is archived yet.' : 'Nobody is waiting.'}</p>
+            : (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>Person</th><th>Phone</th><th>Accounts to connect</th><th>Links</th><th>{archive ? 'Done' : 'Joined'}</th><th><span className="sr-only">Action</span></th></tr></thead>
+                  <tbody>
+                    {people.map((p) => {
+                      const links = p.links.filter((l) => /^https?:\/\//i.test(l));
+                      return (
+                        <tr key={p.id}>
+                          <td><span className="admin-who"><i aria-hidden="true">{p.email[0].toUpperCase()}</i><a href={`mailto:${p.email}`}>{p.email}</a></span></td>
+                          <td data-label="Phone"><a href={`tel:${p.phone}`}>{p.phone}</a></td>
+                          <td data-label="Accounts">
+                            <span className="admin-chips">
+                              {PLATFORMS.filter((x) => p[x] > 0).map((x) => (
+                                <span key={x} className="admin-count" title={`${p[x]} ${PLATFORM_LABEL[x]}`} aria-label={`${p[x]} ${PLATFORM_LABEL[x]}`}><PlatformIcon platform={x} size={16} />{p[x]}</span>
+                              ))}
+                            </span>
+                          </td>
+                          <td data-label="Links" className="admin-links">
+                            {links.slice(0, 2).map((l) => <PersonLink key={l} href={l} />)}
+                            {links.length > 2 && <details><summary>{links.length - 2} more</summary>{links.slice(2).map((l) => <PersonLink key={l} href={l} />)}</details>}
+                          </td>
+                          <td data-label={archive ? 'Done' : 'Joined'} className="admin-date">{day(p.done_at ?? p.created_at)}{p.done_at && <small>Joined {day(p.created_at)}</small>}</td>
+                          <td className="admin-act">
+                            <button type="button" className="btn btn-secondary" disabled={saving === p.id} onClick={() => void mark(p.id, !archive)}
+                              aria-label={archive ? `Move ${p.email} back to waiting` : `Mark ${p.email} as done`}>{saving === p.id ? 'Saving…' : archive ? 'Move back' : 'Done'}</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
     </Panel>
   );
 }
 
-/** Owner-only page: create agency logins and choose which CMS users' accounts each one can see. */
+/** Owner-only page: agency logins, which CMS users' accounts each one can see, the CMS users and the waiting list. */
 export default function AgencyAdmin({ token }: { token: string }) {
   const { data, error: loadError } = useLive(() => fetchAgencies(token), 'admin:agencies');
   const [form, setForm] = useState(EMPTY);
@@ -179,11 +242,10 @@ export default function AgencyAdmin({ token }: { token: string }) {
         <div className="ws-pagehead">
           <div>
             <h2>Agencies</h2>
-            <p className="ws-sub">Give an agency its own login to see its users’ account health and scripts, and to add and edit scripts for them. Only you can see this page.</p>
+            <p className="ws-sub">Agency logins, CMS users and the waiting list in one place. Only you can see this page.</p>
           </div>
         </div>
-        <LoginAddress />
-        <Panel title="Create agency" sub="After creating it, choose which users it can see.">
+        <Panel title="Create agency" sub="Gives an agency its own login to see its users’ account health and scripts, and to add and edit scripts for them. After creating it, choose which users it can see.">
           {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
           <form className="account-form" onSubmit={submit}>
             <label><span>Agency name</span>
@@ -200,29 +262,32 @@ export default function AgencyAdmin({ token }: { token: string }) {
           </form>
         </Panel>
 
-        <Panel title="All agencies">
+        <Panel title={data?.agencies.length ? `All agencies (${data.agencies.length})` : 'All agencies'}>
           {loadError ? <p className="trends-empty-inline">{loadError}</p>
             : !data ? <p className="trends-empty-inline">Loading…</p>
               : data.agencies.length === 0 ? <p className="trends-empty-inline">No agencies yet. Create one, then choose which users it can see.</p>
                 : (
-                  <ul className="account-list">
-                    {data.agencies.map((a) => (
-                      <li key={a.id}>
-                        <div>
-                          <strong>{a.name}</strong> <span className={a.is_active ? 'tag tag-rate' : 'tag'}>{a.is_active ? 'On' : 'Off'}</span>
-                          <p className="ws-sub">
-                            {a.email}<br />
-                            {a.users.length ? `Sees ${a.users.map((u) => `@${u.username}`).join(', ')}` : 'Sees no users yet'}<br />
-                            {a.last_login_at ? `Last sign-in ${new Date(a.last_login_at).toLocaleString()}` : 'Never signed in'}
-                          </p>
-                        </div>
-                        <button type="button" className="btn btn-secondary" onClick={() => setOpenId(a.id)} aria-label={`Manage ${a.name}`}>Manage</button>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead><tr><th>Agency</th><th>Login</th><th>Users it can see</th><th>Last sign-in</th><th><span className="sr-only">Manage</span></th></tr></thead>
+                      <tbody>
+                        {data.agencies.map((a) => (
+                          <tr key={a.id}>
+                            <td><span className="admin-who"><i aria-hidden="true">{a.name[0].toUpperCase()}</i><span><strong>{a.name}</strong><small>{a.email}</small></span></span></td>
+                            <td data-label="Login"><span className={`admin-status${a.is_active ? ' is-on' : ''}`}>{a.is_active ? 'On' : 'Off'}</span></td>
+                            <td data-label="Users">{a.users.length ? <span className="admin-chips">{a.users.map((u) => <span key={u.id} className="tag">@{u.username}</span>)}</span> : 'None yet'}</td>
+                            <td data-label="Last sign-in" className="admin-date">{a.last_login_at ? <>{day(a.last_login_at)}<small>{new Date(a.last_login_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small></> : 'Never'}</td>
+                            <td className="admin-act"><button type="button" className="btn btn-secondary" onClick={() => setOpenId(a.id)} aria-label={`Manage ${a.name}`}>Manage</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
           {data && open && <ManageAgency key={open.id} token={token} agency={open} users={data.users} onChanged={refresh} onClose={() => setOpenId(null)} />}
         </Panel>
+        <UserAdmin token={token} />
+        <WaitingList token={token} />
       </main>
     </div>
   );

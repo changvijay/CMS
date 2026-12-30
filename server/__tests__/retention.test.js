@@ -40,7 +40,7 @@ describe('pruneInsights', () => {
     expect(sql.some((q) => q.includes('n.captured_on > s.captured_on'))).toBe(true);
     expect(sql.filter((q) => q.includes('NOT EXISTS'))).toHaveLength(4);
     expect(result.deleted).toEqual({
-      ig_daily_metrics: 2, yt_daily_metrics: 2, li_daily_metrics: 2, fb_daily_metrics: 2, media_snapshots: 2, orphaned_snapshots: 8, oauth_log: 2,
+      ig_daily_metrics: 2, yt_daily_metrics: 2, li_daily_metrics: 2, fb_daily_metrics: 2, media_snapshots: 2, orphaned_snapshots: 8, oauth_log: 2, facebook_page_events: 2,
     });
   });
 });

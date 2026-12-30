@@ -238,7 +238,7 @@ export async function pagesFromPastedToken(rawToken) {
 export const PAGE_WEBHOOK_FIELDS = ['messaging_policy_enforcement', 'business_integrity', 'feed'];
 
 /** The webhook fields this app already receives for a Page. */
-async function subscribedFields(page) {
+export async function subscribedFields(page) {
   const r = await fbGet(`${page.page_id}/subscribed_apps`, page.access_token);
   if (r.error) return r;
   const { appId } = facebookConfig();

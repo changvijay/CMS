@@ -20,6 +20,7 @@ export function Footer() {
           <Link to="/youtube">YouTube</Link>
           <Link to="/accounts">Accounts</Link>
           <Link to="/profile">My profile</Link>
+          <Link to="/inbox">Instagram inbox</Link>
           <Link to="/automation">Auto-replies</Link>
         </nav>
 

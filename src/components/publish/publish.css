@@ -244,3 +244,7 @@ textarea.pf-input { resize: vertical; min-height: 80px; line-height: 1.45; }
   .pf-summary div { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .pf-nav .btn { padding: 9px 12px; }
 }
+.pf-open { justify-self: start; align-self: flex-start; width: fit-content; margin-top: 10px; }
+.pf-posted { max-width: 300px; margin-top: 12px; }
+.pf-posted.no-media .pv-media { display: none; }
+@media (min-width: 900px) { .pf-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }

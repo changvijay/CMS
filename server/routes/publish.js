@@ -6,7 +6,7 @@ import { FB_NATIVE_SCHEDULE } from '../services/publishers/facebook.js';
 import { fbGet, isFacebookConfigured } from '../services/facebookApi.js';
 import { isLinkedInConfigured } from '../services/linkedinAuth.js';
 import { isInstagramConfigured } from './instagram.js';
-import { runTarget, runTargets } from '../services/publishRunner.js';
+import { fillFacebookLinks, runTarget, runTargets } from '../services/publishRunner.js';
 import { validateAutoReply, validateTarget } from '../services/publishValidation.js';
 import { FINISHED_POSTS, KEEP_POSTS } from '../services/postCleanup.js';
 
@@ -206,6 +206,7 @@ export function createPublishRouter(authenticateToken) {
     const targets = await pool.query(
       `SELECT id, platform, account_id, post_type, status, step, schedule_at, native_scheduled, external_id, permalink, error_code, error_message, note, attempts, updated_at
          FROM post_targets WHERE post_id = $1 ORDER BY id`, [post.id]);
+    await fillFacebookLinks(targets.rows, req.user.userId);
     const rules = await pool.query(
       `SELECT r.id, r.post_target_id, r.is_active, r.keywords, r.match_type, r.media_id FROM automation_rules r
          JOIN post_targets t ON t.id = r.post_target_id WHERE t.post_id = $1`, [post.id]);

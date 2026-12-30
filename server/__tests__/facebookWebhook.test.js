@@ -18,6 +18,7 @@ async function boot({ env = { FACEBOOK_APP_SECRET: SECRET, WEBHOOK_VERIFY_TOKEN:
     env, isReady: () => ready,
     policyProcessor: async (payload) => { calls.push(payload); if (fail) throw new Error('db down'); return []; },
     healthProcessor: async () => [],
+    commentProcessor: async () => [],
   }));
   server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   return `http://127.0.0.1:${server.address().port}/api/webhooks/facebook`;

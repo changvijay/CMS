@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { changePassword, getInstagramAccounts, getYoutubeAccounts, isOwner, type User } from '../services/api';
-import UserAdmin from './UserAdmin';
+import { changePassword, getInstagramAccounts, getYoutubeAccounts, type User } from '../services/api';
 import ApiKeys from './ApiKeys';
 import '../assets/css/workspace.css';
 import { Panel, StatTiles } from './workspace/ui';
@@ -110,8 +109,6 @@ export default function Profile({ user, token, onLogout }: { user: User; token: 
         <ChangePassword token={token} />
 
         <ApiKeys token={token} />
-
-        {isOwner(user) && <UserAdmin token={token} />}
 
         <Panel title="Session" sub="Signing out ends this session on this device.">
           <button className="btn btn-secondary btn-danger" onClick={onLogout}>Log out</button>

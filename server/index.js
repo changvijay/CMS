@@ -27,6 +27,7 @@ import { createGoogleRouter } from './routes/google.js';
 import { createInstagramRouter } from './routes/instagram.js';
 import { createPublishRouter } from './routes/publish.js';
 import { createOAuthLogRouter, startOAuthLogSink } from './routes/oauthLog.js';
+import { createInstagramInboxRouter } from './routes/instagramInbox.js';
 import { createWaitlistRouter } from './routes/waitlist.js';
 import { createApiKeysRouter } from './routes/apiKeys.js';
 import { createMcpRouter } from './mcp/index.js';
@@ -1081,8 +1082,9 @@ app.use('/api', createFacebookRouter(authenticateToken, JWT_SECRET));
 app.use('/api', createFacebookInsightsRouter(authenticateToken));
 app.use('/api', createGoogleRouter(authenticateToken, JWT_SECRET));
 app.use('/api', createInstagramRouter(authenticateToken, JWT_SECRET));
+app.use('/api', createInstagramInboxRouter(authenticateToken));
 app.use('/api', createOAuthLogRouter(authenticateToken));
-app.use('/api', createWaitlistRouter());
+app.use('/api', createWaitlistRouter({ authenticateToken, requireOwner }));
 startOAuthLogSink();
 app.use('/api', createPublishRouter(authenticateToken));
 
